@@ -73,90 +73,50 @@ void readText(const char *prompt, char *buffer, int bufferSize)
     strcpy(buffer, input.c_str()); // копирование из инпута в наш массива из структуры
 }
 
-void addTask(const char *filename)
+void printAllTasks(const char *filename)
 {
-    Task t{};
-    readText("Название: ", t.title, sizeof(t.title));
-    readText("Категория: ", t.category, sizeof(t.category));
-    while (true)
-    {
-        cout << "Приоритет (1-3): ";
-        cin >> t.priority;
-
-        if (cin.fail())
-        {
-            cout << "Нужно ввести число\n";
-            cin.clear();
-            cin.ignore(10000, '\n');
-            continue;
-        }
-
-        if (t.priority < 1 || t.priority > 3)
-        {
-            cout << "Приоритет должен быть от 1 до 3\n";
-            cin.ignore(100000, '\n');
-            continue;
-        }
-
-        break;
-    }
-    while (true)
-    {
-        cout << "Дедлайн (дд мм гггг): ";
-        cin >> t.day >> t.month >> t.year;
-
-        if (cin.fail())
-        {
-            cout << "Нужно ввести три числа\n";
-            cin.clear();
-            cin.ignore(10000, '\n');
-            continue;
-        }
-
-        if (t.year < 1)
-        {
-            cout << "Год должен быть положительным\n";
-            cin.ignore(10000, '\n');
-            continue;
-        }
-
-        int days = getDaysInMonth(t.month, t.year);
-
-        if (days == 0)
-        {
-            cout << "Некорректный месяц. Введите число от 1 до 12\n";
-            cin.ignore(10000, '\n');
-            continue;
-        }
-
-        if (t.day < 1 || t.day > days)
-        {
-            cout << "В этом месяце максимум " << days << " дней. Повторите ввод\n";
-            cin.ignore(10000, '\n');
-            continue;
-        }
-
-        cin.ignore(10000, '\n');
-        break;
-    }
-    t.id = getNextId(filename);
-    t.done = false;
-
-    ofstream file(filename, ios::binary | ios::app); // создаие файла и команда, что нужно записывать в конец байтами
-    if (!file)
-    {
-        cout << "Ошибка открытия файла для записи\n";
-        return;
-    }
-    file.write(reinterpret_cast<const char *>(&t), sizeof(Task)); // сама запись в файл, принимает  reinterpret_cast как адрес байтов из за работы с write, а сайз оф это размер 124 байта.
-    // здесь конст стоит так как мы копируем значения и кладем их в файл
+    ifstream file(filename, ios::binary);
 
     if (!file)
     {
-        cout << "Ошибка записи задачи в файл\n";
+        cout << "Не удалось открыть файл задач\n";
         return;
     }
-    cout << "Задача успешно добавлена!\n";
+
+    Task t;
+    bool found = false;
+
+    cout << "\n========== Мои задачи ==========\n";
+
+    while (file.read(reinterpret_cast<char *>(&t), sizeof(Task)))
+    {
+        found = true;
+
+        cout << t.id << ". " << t.title
+             << " | " << t.category
+             << " | приоритет " << t.priority
+             << " | до " << t.day << "." << t.month << "." << t.year;
+
+        if (t.done)
+        {
+            cout << " | Выполнена\n";
+        }
+        else
+        {
+            cout << " | Не выполнена\n";
+        }
+    }
+
+    if (file.bad() || !file.eof() || file.gcount() != 0)
+    {
+        cout << "Ошибка чтения файла задач\n";
+        return;
+    }
+
+    if (!found)
+    {
+        cout << "Список задач пуст\n";
+    }
 }
 
 void printAllTasks(const char *filename)
