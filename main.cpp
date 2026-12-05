@@ -1,7 +1,8 @@
 #include "task.h"
+#include "auth.h"
 #include <iostream>
 #include <string>
-#include <sstream>
+#include <stdexcept>
 #ifdef _WIN32
 #include <windows.h>
 #endif
@@ -12,7 +13,7 @@ const char* FILE_NAME = "tasks.dat";
 
 enum class OptionForMenu
 {
-    Exit = 0,
+    Logout = 0,
     AddTask = 1,
     PrintAllTask = 2,
     DeleteTask = 3,
@@ -23,54 +24,115 @@ enum class OptionForMenu
 
 int main()
 {
-    const int ownerId = 0;
+#ifdef _WIN32
+    SetConsoleOutputCP(CP_UTF8);
+    SetConsoleCP(CP_UTF8);
+#endif
+
+    int owner_id = 0;
+
     while (true)
     {
-        cout << "\nKultask\n";
-        cout << "1. Добавить задачу\n";
-        cout << "2. Просмотреть задачи\n";
-        cout << "3. Удалить задачу\n";
-        cout << "4. Редактировать задачу\n";
-        cout << "5. Изменить статус задачи\n";
-        cout << "6. Найти задачу\n";
-        cout << "0. Выход\n";
-        cout << "Выберите действие: ";
-        string line;
-        if (!getline(cin, line))
-            return 0;
-        stringstream ss(line);
-        int number;
-        char extra;
-        if (!(ss >> number) || ss >> extra)
+        try
         {
-            cout << "Некорректная команда\n";
-            continue;
+            if (owner_id == 0)
+            {
+                cout << "\nKultask\n";
+                cout << "1. Вход\n";
+                cout << "2. Регистрация\n";
+                cout << "0. Выход\n";
+
+                int number = readNumber("Выберите действие: ");
+
+                if (number == 0)
+                {
+                    return 0;
+                }
+
+                if (number != 1 && number != 2)
+                {
+                    cout << "Некорректная команда\n";
+                    continue;
+                }
+
+                string login;
+                cout << "Введите логин: ";
+                if (!getline(cin, login))
+                {
+                    return 0;
+                }
+
+                cout << "Введите пароль (Esc - отмена): " << flush;
+                string password = readPassword();
+
+                if (number == 1)
+                {
+                    owner_id = loginUser(login, password);
+
+                    if (owner_id == 0)
+                    {
+                        cout << "Неверный логин или пароль\n";
+                    }
+                    else
+                    {
+                        cout << "Вход выполнен\n";
+                    }
+                }
+                else
+                {
+                    registerUser(login, password);
+                }
+            }
+            else
+            {
+                cout << "\nKultask\n";
+                cout << "1. Добавить задачу\n";
+                cout << "2. Просмотреть задачи\n";
+                cout << "3. Удалить задачу\n";
+                cout << "4. Редактировать задачу\n";
+                cout << "5. Изменить статус задачи\n";
+                cout << "6. Найти задачу\n";
+                cout << "0. Выход из аккаунта\n";
+
+                int number = readNumber("Выберите действие: ");
+                OptionForMenu option = static_cast<OptionForMenu>(number);
+
+                switch (option)
+                {
+                    case OptionForMenu::AddTask:
+                        addTask(FILE_NAME, owner_id);
+                        break;
+                    case OptionForMenu::PrintAllTask:
+                        printAllTasks(FILE_NAME, owner_id);
+                        break;
+                    case OptionForMenu::DeleteTask:
+                        deleteTask(FILE_NAME, owner_id);
+                        break;
+                    case OptionForMenu::EditTask:
+                        editTask(FILE_NAME, owner_id);
+                        break;
+                    case OptionForMenu::ChangeTaskStatus:
+                        changeTaskStatus(FILE_NAME, owner_id);
+                        break;
+                    case OptionForMenu::SearchTask:
+                        searchTask(FILE_NAME, owner_id);
+                        break;
+                    case OptionForMenu::Logout:
+                        owner_id = 0;
+                        cout << "Выход из аккаунта\n";
+                        break;
+                    default:
+                        cout << "Некорректная команда\n";
+                }
+            }
         }
-        OptionForMenu option = static_cast<OptionForMenu>(number);
-        switch (option)
+        catch (const exception &error)
         {
-            case OptionForMenu::AddTask:
-                addTask(FILE_NAME, ownerId);
-                break;
-            case OptionForMenu::PrintAllTask:
-                printAllTasks(FILE_NAME, ownerId);
-                break;
-            case OptionForMenu::DeleteTask:
-                deleteTask(FILE_NAME, ownerId);
-                break;
-            case OptionForMenu::EditTask:
-                editTask(FILE_NAME, ownerId);
-                break;
-            case OptionForMenu::ChangeTaskStatus:
-                changeTaskStatus(FILE_NAME, ownerId);
-                break;
-            case OptionForMenu::SearchTask:
-                searchTask(FILE_NAME, ownerId);
-                break;
-            case OptionForMenu::Exit:
+            if (!cin)
+            {
                 return 0;
-            default:
-                cout << "Некорректная команда\n";
+            }
+            cout << error.what() << '\n';
         }
     }
 }

@@ -1,22 +1,25 @@
 #pragma once
+#include <string>
 
-struct Task
+class Task
 {
+public:
     int id;
-    int ownerId;
+    int owner_id;
     char title[64];
     char category[32];
     int priority;
     int day, month, year;
-    bool done;
+    unsigned char done; // 0 - не выполнена, 1 - выполнена
+
+    void input();
+    void print() const;
 };
 
-int getDaysInMonth(int month, int year);
-int getNextId(const char * filename);
-void readText(const char *prompt, char *buffer, int bufferSize);
-void addTask(const char * filename, int ownerId);
-void printAllTasks(const char * filename, int ownerId);
-void deleteTask(const char * filename, int ownerId);
-void editTask(const char * filename, int ownerId);
-void changeTaskStatus(const char * filename, int ownerId);
-void searchTask(const char * filename, int ownerId);
+int readNumber(const char *message);
+void addTask(const std::string &file_name, int owner_id);
+void printAllTasks(const std::string &file_name, int owner_id);
+void deleteTask(const std::string &file_name, int owner_id);
+void editTask(const std::string &file_name, int owner_id);
+void changeTaskStatus(const std::string &file_name, int owner_id);
+void searchTask(const std::string &file_name, int owner_id);

@@ -1,14 +1,13 @@
 #include "task.h"
-#include <fstream>
 #include <iostream>
-#include <string>
-#include <sstream>
-#include <cstring>
-#include <cstdio>
+#include <fstream>
+#include <filesystem>
+#include <stdexcept>
 #include <climits>
 
 using namespace std;
 
+// количество дней в месяце
 int getDaysInMonth(int month, int year)
 {
     if (month < 1 || month > 12)
@@ -21,170 +20,119 @@ int getDaysInMonth(int month, int year)
         {
             return 29;
         }
-        else
-        {
-            return 28;
-        }
+        return 28;
     }
     if (month == 4 || month == 6 || month == 9 || month == 11)
     {
         return 30;
     }
-    else
-    {
-        return 31;
-    }
+    return 31;
 }
 
-bool readNumber(const char * message, int &number)
+// проверяем что введено именно число
+int readNumber(const char *message)
 {
     cout << message;
-    string line;
-    getline(cin, line);
-    stringstream ss(line);
-    char extra;
-    if (!(ss >> number) || ss >> extra)
+    int number;
+    string remaining_text;
+
+    if (!(cin >> number))
     {
-        cout << "Некорректное число\n";
-        return false;
+        cin.clear();
+        getline(cin, remaining_text);
+        throw runtime_error("Некорректное число");
     }
-    return true;
+
+    getline(cin, remaining_text);
+    for (char symbol : remaining_text)
+    {
+        if (symbol != ' ' && symbol != '\t' && symbol != '\r')
+        {
+            throw runtime_error("Некорректное число");
+        }
+    }
+    return number;
 }
 
-// функция нужна для получения нормального ввода от пользователя
-// название подсказки, типо Название,  адрес массива куда кладем, и размер массива
-void readText(const char *prompt, char *buffer, int bufferSize)
+// ввод текста и проверка его длины
+void readText(const char *message, char *text, unsigned int text_size)
 {
+    cout << message;
     string input;
-    while (true)
+    if (!getline(cin, input))
     {
-        cout << prompt;
-        if (!getline(cin, input))
+        throw runtime_error("Ввод прерван");
+    }
+    bool empty = true;
+    for (char symbol : input)
+    {
+        if (symbol == '\0')
         {
-            buffer[0] = '\0';
-            return;
+            throw runtime_error("Некорректный текст");
         }
-
-        if (input.empty() || input.find_first_not_of(" \t") == string::npos)
+        if (symbol != ' ' && symbol != '\t')
         {
-            cout << "Поле не может быть пустым\n";
-            continue; // возвращение в начало цикла
-        }
-
-        if ((int)input.size() >= bufferSize)
-        {
-            cout << "Слишком длинный текст\n";
-            continue;
-        }
-        break;
-    }
-    strcpy(buffer, input.c_str()); // копирование из инпута в наш массива из структуры
-}
-
-// эту функцию будем использовать и при добавлении и при редактировании
-bool readTaskData(Task &t)
-{
-    readText("Название: ", t.title, sizeof(t.title));
-    if (!cin)
-    {
-        return false;
-    }
-    readText("Категория: ", t.category, sizeof(t.category));
-    if (!cin)
-    {
-        return false;
-    }
-    if (!readNumber("Приоритет (1-3): ", t.priority))
-    {
-        return false;
-    }
-    if (t.priority < 1 || t.priority > 3)
-    {
-        cout << "Приоритет должен быть от 1 до 3\n";
-        return false;
-    }
-    if (!readNumber("День: ", t.day))
-    {
-        return false;
-    }
-    if (!readNumber("Месяц: ", t.month))
-    {
-        return false;
-    }
-    if (!readNumber("Год: ", t.year))
-    {
-        return false;
-    }
-    if (t.year < 1 || t.month < 1 || t.month > 12 ||
-        t.day < 1 || t.day > getDaysInMonth(t.month, t.year))
-    {
-        cout << "Некорректная дата\n";
-        return false;
-    }
-    return true;
-}
-
-bool checkFile(istream &file)
-{
-    if (!file)
-    {
-        cout << "Не удалось открыть файл\n";
-        return false;
-    }
-    file.seekg(0, ios::end);
-    streamoff size = file.tellg();
-    if (size < 0 || size % sizeof(Task) != 0)
-    {
-        cout << "Некорректный размер файла\n";
-        return false;
-    }
-    file.seekg(0, ios::beg);
-    return bool(file);
-}
-
-bool checkRead(istream &file)
-{
-    if (file.bad() || !file.eof() || file.gcount() != 0)
-    {
-        cout << "Ошибка чтения файла\n";
-        return false;
-    }
-    return true;
-}
-
-int getNextId(const char * filename)
-{
-    ifstream file(filename, ios::binary);
-    if (!checkFile(file))
-    {
-        return -1;
-    }
-    Task t;
-    int maxId = 0;
-    // здесь конста нету так как мы копируем из файла и кладем их в t то есть t меняется
-    while (file.read(reinterpret_cast<char *>(&t), sizeof(Task)))
-    {
-        if (t.id > maxId)
-        {
-            maxId = t.id;
+            empty = false;
         }
     }
-    if (!checkRead(file) || maxId == INT_MAX)
+    if (empty)
     {
-        return -1;
+        throw runtime_error("Поле не может быть пустым");
     }
-    return maxId + 1;
+    if (input.length() >= text_size)
+    {
+        throw runtime_error("Слишком длинный текст");
+    }
+    for (unsigned int i = 0; i < input.length(); i++)
+    {
+        text[i] = input[i];
+    }
+    text[input.length()] = '\0';
 }
 
-// отдельная функция чтобы не писать один и тот же вывод в просмотре и поиске
-void printTask(const Task &t)
+// ввод данных при добавлении и редактировании
+void Task::input()
 {
-    cout << t.id << ". " << t.title
-         << " | " << t.category
-         << " | приоритет " << t.priority
-         << " | до " << t.day << "." << t.month << "." << t.year;
+    readText("Название: ", title, sizeof(title));
+    readText("Категория: ", category, sizeof(category));
+    priority = readNumber("Приоритет (1 - низкий, 2 - средний, 3 - высокий): ");
+    if (priority < 1 || priority > 3)
+    {
+        throw runtime_error("Приоритет должен быть от 1 до 3");
+    }
+    day = readNumber("День: ");
+    month = readNumber("Месяц: ");
+    year = readNumber("Год: ");
+    if (year < 1 || day < 1 || day > getDaysInMonth(month, year))
+    {
+        throw runtime_error("Некорректная дата");
+    }
+    int status = readNumber("0 - не выполнена, 1 - выполнена: ");
+    if (status != 0 && status != 1)
+    {
+        throw runtime_error("Некорректный статус");
+    }
+    done = status;
+}
 
-    if (t.done)
+// вывод одной задачи
+void Task::print() const
+{
+    cout << id << ". " << title << " | " << category << " | приоритет: ";
+    if (priority == 1)
+    {
+        cout << "низкий";
+    }
+    else if (priority == 2)
+    {
+        cout << "средний";
+    }
+    else
+    {
+        cout << "высокий";
+    }
+    cout << " | до " << day << "." << month << "." << year;
+    if (done)
     {
         cout << " | Выполнена\n";
     }
@@ -194,70 +142,195 @@ void printTask(const Task &t)
     }
 }
 
-void addTask(const char * filename, int ownerId)
+// проверяем открытие файла
+void checkFile(istream &file)
 {
-    Task t = {};
-    if (!readTaskData(t))
+    if (!file)
     {
+        throw runtime_error("Не удалось открыть файл задач");
+    }
+    file.exceptions(ios::badbit); // при ошибке чтения сработает catch
+}
+
+// проверяем что в массиве есть текст и конец строки
+bool validText(const char *text, int text_size)
+{
+    bool has_text = false;
+    for (int i = 0; i < text_size; i++)
+    {
+        if (text[i] == '\0')
+        {
+            return has_text;
+        }
+        if (text[i] != ' ' && text[i] != '\t')
+        {
+            has_text = true;
+        }
+    }
+    return false;
+}
+
+// читаем одну задачу
+bool readTask(istream &file, Task &task)
+{
+    file.read((char *)&task, sizeof(Task));
+    if (file)
+    {
+        if (task.id <= 0 || task.owner_id < 0 || task.priority < 1 || task.priority > 3 || task.year < 1 || task.day < 1 || task.day > getDaysInMonth(task.month, task.year) || task.done > 1)
+        {
+            throw runtime_error("Некорректные данные в файле задач");
+        }
+        if (!validText(task.title, sizeof(task.title)) || !validText(task.category, sizeof(task.category)))
+        {
+            throw runtime_error("Некорректный текст в файле задач");
+        }
+        return true;
+    }
+    if (file.gcount() != 0)
+    {
+        throw runtime_error("Файл поврежден");
+    }
+    return false;
+}
+
+// поиск своей задачи по ID
+bool findTask(istream &file, int task_id, int owner_id, Task &task)
+{
+    if (task_id <= 0)
+    {
+        throw runtime_error("ID должен быть положительным");
+    }
+    while (readTask(file, task))
+    {
+        if (task.id == task_id && task.owner_id == owner_id)
+        {
+            return true;
+        }
+    }
+    cout << "Задача не найдена\n";
+    return false;
+}
+
+// восстанавливаем файл если программа закрылась во время замены
+void checkBackup(const string &file_name)
+{
+    string backup_name = file_name + ".bak";
+    if (!filesystem::exists(backup_name))
+    {
+        return;
+    }
+    if (!filesystem::exists(file_name))
+    {
+        filesystem::rename(backup_name, file_name);
+        return;
+    }
+    // новый файл уже записан, проверяем его перед удалением копии
+    ifstream file(file_name, ios::binary);
+    checkFile(file);
+    Task task;
+    while (readTask(file, task))
+    {
+    }
+    file.close();
+    filesystem::remove(backup_name);
+}
+
+// заменяем исходный файл только после успешной записи временного
+void replaceFile(const string &file_name)
+{
+    string temp_name = file_name + ".tmp";
+    string backup_name = file_name + ".bak";
+    if (!filesystem::exists(file_name))
+    {
+        filesystem::rename(temp_name, file_name);
+        return;
+    }
+    filesystem::rename(file_name, backup_name);
+    try
+    {
+        filesystem::rename(temp_name, file_name);
+    }
+    catch (const runtime_error &)
+    {
+        filesystem::rename(backup_name, file_name);
+        throw;
+    }
+    // если копию не удалось удалить, проверим ее при следующей операции
+    try
+    {
+        filesystem::remove(backup_name);
+    }
+    catch (const runtime_error &)
+    {
+        cout << "Не удалось удалить резервный файл\n";
+    }
+}
+
+// добавление новой задачи
+void addTask(const string &file_name, int owner_id)
+{
+    checkBackup(file_name);
+    Task new_task = {};
+    new_task.input();
+    if (readNumber("Сохранить задачу? 1 - да, 0 - нет: ") != 1)
+    {
+        cout << "Добавление отменено\n";
         return;
     }
 
-    ofstream file(filename, ios::binary | ios::app);
-    if (!file)
+    ofstream temp_file(file_name + ".tmp", ios::binary);
+    if (!temp_file)
     {
-        cout << "Не удалось открыть файл\n";
-        return;
+        throw runtime_error("Не удалось создать временный файл");
     }
-    file.close();
-    if (!file)
+    int max_id = 0;
+    if (filesystem::exists(file_name))
     {
-        cout << "Ошибка файла\n";
-        return;
+        ifstream file(file_name, ios::binary);
+        checkFile(file);
+        Task task;
+        // копируем задачи и ищем максимальный ID
+        while (readTask(file, task))
+        {
+            if (task.id > max_id)
+            {
+                max_id = task.id;
+            }
+            temp_file.write((char *)&task, sizeof(Task));
+        }
     }
-
-    t.id = getNextId(filename);
-    if (t.id == -1)
+    if (max_id == INT_MAX)
     {
-        cout << "Не удалось получить ID\n";
-        return;
+        throw runtime_error("Нельзя создать новый ID");
     }
-    t.ownerId = ownerId;
-    t.done = false;
-    file.open(filename, ios::binary | ios::app);
-    file.write(reinterpret_cast<char *>(&t), sizeof(Task));
-    file.close();
-    if (!file)
+    new_task.id = max_id + 1;
+    new_task.owner_id = owner_id;
+    temp_file.write((char *)&new_task, sizeof(Task));
+    temp_file.close();
+    if (!temp_file)
     {
-        cout << "Ошибка записи задачи\n";
-        return;
+        throw runtime_error("Ошибка записи задачи");
     }
+    replaceFile(file_name);
     cout << "Задача добавлена\n";
 }
 
-void printAllTasks(const char * filename, int ownerId)
+// вывод своих задач
+void printAllTasks(const string &file_name, int owner_id)
 {
-    ifstream file(filename, ios::binary);
-    if (!checkFile(file))
-    {
-        return;
-    }
-    Task t;
+    checkBackup(file_name);
+    ifstream file(file_name, ios::binary);
+    checkFile(file);
+    Task task;
     bool found = false;
-
-    cout << "\n========== Мои задачи ==========\n";
-
-    // а здесь конста нету так как мы перекладываем значения из файла в пустю коробку
-    while (file.read(reinterpret_cast<char *>(&t), sizeof(Task)))
+    cout << "\n Мои задачи \n";
+    while (readTask(file, task))
     {
-        if (t.ownerId == ownerId)
+        if (task.owner_id == owner_id)
         {
-            printTask(t);
+            task.print();
             found = true;
         }
-    }
-    if (!checkRead(file))
-    {
-        return;
     }
     if (!found)
     {
@@ -265,213 +338,124 @@ void printAllTasks(const char * filename, int ownerId)
     }
 }
 
-bool findTask(istream &file, int id, int ownerId, Task &t)
+void searchTask(const string &file_name, int owner_id)
 {
-    while (file.read(reinterpret_cast<char *>(&t), sizeof(Task)))
+    checkBackup(file_name);
+    int task_id = readNumber("Введите ID задачи: ");
+    ifstream file(file_name, ios::binary);
+    checkFile(file);
+    Task task;
+    if (findTask(file, task_id, owner_id, task))
     {
-        if (t.id == id && t.ownerId == ownerId)
+        task.print();
+    }
+}
+
+// записываем задачи заново, меняем только выбранную
+void saveChanges(const string &file_name, int owner_id, Task &changed_task, bool delete_task)
+{
+    ifstream file(file_name, ios::binary);
+    checkFile(file);
+    string temp_name = file_name + ".tmp";
+    ofstream temp_file(temp_name, ios::binary);
+    if (!temp_file)
+    {
+        throw runtime_error("Не удалось создать временный файл");
+    }
+
+    Task task;
+    int changed_count = 0;
+    while (readTask(file, task))
+    {
+        if (task.id == changed_task.id && task.owner_id == owner_id)
         {
-            return true;
+            changed_count++;
+            if (delete_task)
+            {
+                continue;
+            }
+            task = changed_task;
         }
+        temp_file.write((char *)&task, sizeof(Task));
     }
-    if (checkRead(file))
-    {
-        cout << "Задача не найдена\n";
-    }
-    return false;
-}
-
-bool readId(int &id)
-{
-    if (!readNumber("Введите ID задачи: ", id))
-    {
-        return false;
-    }
-    if (id <= 0)
-    {
-        cout << "ID должен быть положительным\n";
-        return false;
-    }
-    return true;
-}
-
-void searchTask(const char * filename, int ownerId)
-{
-    int id;
-    if (!readId(id))
-    {
-        return;
-    }
-    ifstream file(filename, ios::binary);
-    if (!checkFile(file))
-    {
-        return;
-    }
-    Task t;
-    if (findTask(file, id, ownerId, t))
-    {
-        printTask(t);
-    }
-}
-
-bool writeTask(fstream &file, Task &t)
-{
-    // после чтения указатель находится в конце задачи поэтому возвращаемся к ее началу
-    file.seekp(-static_cast<int>(sizeof(Task)), ios::cur);
-    file.write(reinterpret_cast<char *>(&t), sizeof(Task));
     file.close();
-    if (!file)
+    temp_file.close();
+    if (!temp_file)
     {
-        cout << "Ошибка записи задачи\n";
-        return false;
+        throw runtime_error("Ошибка записи временного файла");
     }
-    return true;
+    if (changed_count != 1)
+    {
+        throw runtime_error("Ошибка ID задачи в файле");
+    }
+    replaceFile(file_name);
 }
 
-void editTask(const char * filename, int ownerId)
+void editTask(const string &file_name, int owner_id)
 {
-    int id;
-    if (!readId(id))
+    checkBackup(file_name);
+    int task_id = readNumber("Введите ID задачи: ");
+    ifstream file(file_name, ios::binary);
+    checkFile(file);
+    Task task;
+    if (!findTask(file, task_id, owner_id, task))
     {
         return;
     }
-    fstream file(filename, ios::binary | ios::in | ios::out);
-    if (!checkFile(file))
+    file.close();
+    task.print();
+    task.input();
+    if (readNumber("Сохранить изменения? 1 - да, 0 - нет: ") != 1)
     {
+        cout << "Редактирование отменено\n";
         return;
     }
-    Task t;
-    if (!findTask(file, id, ownerId, t))
-    {
-        return;
-    }
-    printTask(t);
-    if (!readTaskData(t))
-    {
-        return;
-    }
-    if (writeTask(file, t))
-    {
-        cout << "Задача изменена\n";
-    }
+    saveChanges(file_name, owner_id, task, false);
+    cout << "Задача изменена\n";
 }
 
-void changeTaskStatus(const char * filename, int ownerId)
+void changeTaskStatus(const string &file_name, int owner_id)
 {
-    int id;
-    if (!readId(id))
+    checkBackup(file_name);
+    int task_id = readNumber("Введите ID задачи: ");
+    ifstream file(file_name, ios::binary);
+    checkFile(file);
+    Task task;
+    if (!findTask(file, task_id, owner_id, task))
     {
         return;
     }
-    fstream file(filename, ios::binary | ios::in | ios::out);
-    if (!checkFile(file))
-    {
-        return;
-    }
-    Task t;
-    if (!findTask(file, id, ownerId, t))
-    {
-        return;
-    }
-    printTask(t);
-    int status;
-    if (!readNumber("0 - не выполнена, 1 - выполнена: ", status))
-    {
-        return;
-    }
+    file.close();
+    task.print();
+    int status = readNumber("0 - не выполнена, 1 - выполнена: ");
     if (status != 0 && status != 1)
     {
-        cout << "Некорректный статус\n";
-        return;
+        throw runtime_error("Некорректный статус");
     }
-    t.done = status == 1;
-    if (writeTask(file, t))
-    {
-        cout << "Статус изменен\n";
-    }
+    task.done = status;
+    saveChanges(file_name, owner_id, task, false);
+    cout << "Статус изменен\n";
 }
 
-void deleteTask(const char * filename, int ownerId)
+void deleteTask(const string &file_name, int owner_id)
 {
-    int id;
-    if (!readId(id))
+    checkBackup(file_name);
+    int task_id = readNumber("Введите ID задачи: ");
+    ifstream file(file_name, ios::binary);
+    checkFile(file);
+    Task task;
+    if (!findTask(file, task_id, owner_id, task))
     {
         return;
     }
-    ifstream file(filename, ios::binary);
-    if (!checkFile(file))
-    {
-        return;
-    }
-    Task t;
-    if (!findTask(file, id, ownerId, t))
-    {
-        return;
-    }
-    printTask(t);
-    int answer;
-    if (!readNumber("Удалить задачу? 1 - да, 0 - нет: ", answer))
-    {
-        return;
-    }
+    file.close();
+    task.print();
+    int answer = readNumber("Удалить задачу? 1 - да, 0 - нет: ");
     if (answer != 1)
     {
         cout << "Удаление отменено\n";
         return;
     }
-
-    // копируем все задачи кроме той которую хотим удалить во временный файл
-    string tempName = string(filename) + ".tmp";
-    string backupName = string(filename) + ".bak";
-    ifstream backup(backupName.c_str(), ios::binary);
-    if (backup)
-    {
-        cout << "Найден резервный файл. Проверьте его перед удалением\n";
-        return;
-    }
-    backup.close();
-    ofstream tempFile(tempName.c_str(), ios::binary);
-    if (!tempFile)
-    {
-        cout << "Не удалось создать временный файл\n";
-        return;
-    }
-    file.seekg(0, ios::beg);
-    while (file.read(reinterpret_cast<char *>(&t), sizeof(Task)))
-    {
-        if (t.id != id || t.ownerId != ownerId)
-        {
-            tempFile.write(reinterpret_cast<char *>(&t), sizeof(Task));
-        }
-    }
-    bool readOk = checkRead(file);
-    file.close();
-    tempFile.close();
-    if (!readOk || !tempFile)
-    {
-        remove(tempName.c_str());
-        cout << "Не удалось скопировать задачи\n";
-        return;
-    }
-    // сначала сохраняем старый файл чтобы не потерять задачи если переименование не получится
-    if (rename(filename, backupName.c_str()) != 0)
-    {
-        remove(tempName.c_str());
-        cout << "Не удалось создать резервную копию\n";
-        return;
-    }
-    if (rename(tempName.c_str(), filename) != 0)
-    {
-        if (rename(backupName.c_str(), filename) != 0)
-        {
-            cout << "Исходные данные сохранены в " << backupName << '\n';
-        }
-        cout << "Не удалось заменить файл\n";
-        return;
-    }
-    if (remove(backupName.c_str()) != 0)
-    {
-        cout << "Не удалось удалить резервный файл\n";
-    }
+    saveChanges(file_name, owner_id, task, true);
     cout << "Задача удалена\n";
 }
