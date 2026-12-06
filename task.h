@@ -1,4 +1,5 @@
 #pragma once
+#include <iosfwd>
 #include <string>
 
 class Task
@@ -15,6 +16,9 @@ public:
     void input();
     void print() const;
 };
+
+bool readTask(std::istream &file, Task &task);
+void writeTask(std::ostream &file, const Task &task);
 
 int readNumber(const char *message);
 void addTask(const std::string &file_name, int owner_id);

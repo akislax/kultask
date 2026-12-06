@@ -9,7 +9,6 @@
 #include <QCryptographicHash>
 #include <QByteArray>
 #include <QUuid>
-#include <conio.h>
 
 using namespace std;
 
@@ -251,43 +250,9 @@ int loginUser(const string &login, const string &password)
     return 0;
 }
 
-// Скрытый ввод пароля в Windows
 string readPassword()
 {
     string password;
-
-    while (true)
-    {
-        int symbol = _getch();
-
-        if (symbol == 13)
-        {
-            break;
-        }
-        else if (symbol == 27)
-        {
-            cout << '\n';
-            throw runtime_error("Операция отменена");
-        }
-        else if (symbol == 8)
-        {
-            if (!password.empty())
-            {
-                password.pop_back();
-                cout << "\b \b" << flush;
-            }
-        }
-        else if (symbol == 0 || symbol == 224)
-        {
-            _getch();
-        }
-        else if (symbol >= 32 && symbol <= 126)
-        {
-            password += char(symbol);
-            cout << "*" << flush;
-        }
-    }
-
-    cout << '\n';
+    getline(cin, password);
     return password;
 }

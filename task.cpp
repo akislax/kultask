@@ -193,6 +193,12 @@ bool readTask(istream &file, Task &task)
     return false;
 }
 
+// записываем одну задачу
+void writeTask(ostream &file, const Task &task)
+{
+    file.write((const char *)&task, sizeof(Task));
+}
+
 // поиск своей задачи по ID
 bool findTask(istream &file, int task_id, int owner_id, Task &task)
 {
@@ -296,7 +302,7 @@ void addTask(const string &file_name, int owner_id)
             {
                 max_id = task.id;
             }
-            temp_file.write((char *)&task, sizeof(Task));
+            writeTask(temp_file, task);
         }
     }
     if (max_id == INT_MAX)
@@ -305,7 +311,7 @@ void addTask(const string &file_name, int owner_id)
     }
     new_task.id = max_id + 1;
     new_task.owner_id = owner_id;
-    temp_file.write((char *)&new_task, sizeof(Task));
+    writeTask(temp_file, new_task);
     temp_file.close();
     if (!temp_file)
     {
@@ -376,7 +382,7 @@ void saveChanges(const string &file_name, int owner_id, Task &changed_task, bool
             }
             task = changed_task;
         }
-        temp_file.write((char *)&task, sizeof(Task));
+        writeTask(temp_file, task);
     }
     file.close();
     temp_file.close();
