@@ -61,3 +61,45 @@ void printCompletedTasks(int owner_id)
 {
     printAllTasks(COMPLETED_FILE, owner_id);
 }
+
+void printStatistics(const string &file_name, int owner_id)
+{
+    ifstream input(file_name, ios::binary);
+    if (!input && filesystem::exists(file_name))
+    {
+        throw runtime_error("Не удалось открыть файл задач");
+    }
+
+    int total = 0;
+    int done_count = 0;
+    Task task;
+    while (input && readTask(input, task))
+    {
+        if (task.owner_id == owner_id)
+        {
+            total++;
+            if (task.done == 1)
+            {
+                done_count++;
+            }
+        }
+    }
+
+    if (input.bad())
+    {
+        throw runtime_error("Не удалось прочитать файл задач");
+    }
+
+    cout << "Всего задач: " << total << '\n';
+    cout << "Выполнено: " << done_count << '\n';
+    cout << "Не выполнено: " << total - done_count << '\n';
+
+    if (total == 0)
+    {
+        cout << "Нет данных для расчёта процента\n";
+    }
+    else
+    {
+        cout << "Процент выполнения: " << done_count * 100.0 / total << "%\n";
+    }
+}

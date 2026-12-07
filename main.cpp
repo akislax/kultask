@@ -1,5 +1,6 @@
 #include "task.h"
 #include "auth.h"
+#include "reports.h"
 #include <iostream>
 #include <string>
 #include <stdexcept>
@@ -19,7 +20,10 @@ enum class OptionForMenu
     DeleteTask = 3,
     EditTask = 4,
     ChangeTaskStatus = 5,
-    SearchTask = 6
+    SearchTask = 6,
+    SaveCompletedTasks = 7,
+    PrintCompletedTasks = 8,
+    Statistics = 9
 };
 
 int main()
@@ -62,7 +66,7 @@ int main()
                     return 0;
                 }
 
-                cout << "Введите пароль (Esc - отмена): " << flush;
+                cout << "Введите пароль: " << flush;
                 string password = readPassword();
 
                 if (number == 1)
@@ -92,6 +96,9 @@ int main()
                 cout << "4. Редактировать задачу\n";
                 cout << "5. Изменить статус задачи\n";
                 cout << "6. Найти задачу\n";
+                cout << "7. Сохранить выполненные задачи\n";
+                cout << "8. Просмотреть выполненные задачи\n";
+                cout << "9. Статистика\n";
                 cout << "0. Выход из аккаунта\n";
 
                 int number = readNumber("Выберите действие: ");
@@ -116,6 +123,15 @@ int main()
                         break;
                     case OptionForMenu::SearchTask:
                         searchTask(FILE_NAME, owner_id);
+                        break;
+                    case OptionForMenu::SaveCompletedTasks:
+                        saveCompletedTasks(FILE_NAME, owner_id);
+                        break;
+                    case OptionForMenu::PrintCompletedTasks:
+                        printCompletedTasks(owner_id);
+                        break;
+                    case OptionForMenu::Statistics:
+                        printStatistics(FILE_NAME, owner_id);
                         break;
                     case OptionForMenu::Logout:
                         owner_id = 0;
