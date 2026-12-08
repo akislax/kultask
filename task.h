@@ -17,6 +17,7 @@ public:
     void print() const;
 };
 
+void checkFile(std::istream &file);
 bool readTask(std::istream &file, Task &task);
 void writeTask(std::ostream &file, const Task &task);
 

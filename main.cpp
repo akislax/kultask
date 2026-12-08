@@ -23,7 +23,9 @@ enum class OptionForMenu
     SearchTask = 6,
     SaveCompletedTasks = 7,
     PrintCompletedTasks = 8,
-    Statistics = 9
+    Statistics = 9,
+    SortTasks = 10,
+    FilterTasks = 11
 };
 
 int main()
@@ -99,6 +101,8 @@ int main()
                 cout << "7. Сохранить выполненные задачи\n";
                 cout << "8. Просмотреть выполненные задачи\n";
                 cout << "9. Статистика\n";
+                cout << "10. Сортировка задач\n";
+                cout << "11. Фильтр задач\n";
                 cout << "0. Выход из аккаунта\n";
 
                 int number = readNumber("Выберите действие: ");
@@ -132,6 +136,12 @@ int main()
                         break;
                     case OptionForMenu::Statistics:
                         printStatistics(FILE_NAME, owner_id);
+                        break;
+                    case OptionForMenu::SortTasks:
+                        printSortedTasks(FILE_NAME, owner_id);
+                        break;
+                    case OptionForMenu::FilterTasks:
+                        printFilteredTasks(FILE_NAME, owner_id);
                         break;
                     case OptionForMenu::Logout:
                         owner_id = 0;

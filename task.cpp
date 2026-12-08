@@ -217,65 +217,9 @@ bool findTask(istream &file, int task_id, int owner_id, Task &task)
     return false;
 }
 
-// восстанавливаем файл если программа закрылась во время замены
-void checkBackup(const string &file_name)
-{
-    string backup_name = file_name + ".bak";
-    if (!filesystem::exists(backup_name))
-    {
-        return;
-    }
-    if (!filesystem::exists(file_name))
-    {
-        filesystem::rename(backup_name, file_name);
-        return;
-    }
-    // новый файл уже записан, проверяем его перед удалением копии
-    ifstream file(file_name, ios::binary);
-    checkFile(file);
-    Task task;
-    while (readTask(file, task))
-    {
-    }
-    file.close();
-    filesystem::remove(backup_name);
-}
-
-// заменяем исходный файл только после успешной записи временного
-void replaceFile(const string &file_name)
-{
-    string temp_name = file_name + ".tmp";
-    string backup_name = file_name + ".bak";
-    if (!filesystem::exists(file_name))
-    {
-        filesystem::rename(temp_name, file_name);
-        return;
-    }
-    filesystem::rename(file_name, backup_name);
-    try
-    {
-        filesystem::rename(temp_name, file_name);
-    }
-    catch (const runtime_error &)
-    {
-        filesystem::rename(backup_name, file_name);
-        throw;
-    }
-    // если копию не удалось удалить, проверим ее при следующей операции
-    try
-    {
-        filesystem::remove(backup_name);
-    }
-    catch (const runtime_error &)
-    {
-        cout << "Не удалось удалить резервный файл\n";
-    }
-}
-
 // добавление новой задачи
 void addTask(const string &file_name, int owner_id)
 {
-    checkBackup(file_name);
     Task new_task = {};
     new_task.input();
     if (readNumber("Сохранить задачу? 1 - да, 0 - нет: ") != 1)
@@ -284,7 +228,8 @@ void addTask(const string &file_name, int owner_id)
         return;
     }
 
-    ofstream temp_file(file_name + ".tmp", ios::binary);
+    string temp_name = file_name + ".tmp";
+    ofstream temp_file(temp_name, ios::binary);
     if (!temp_file)
     {
         throw runtime_error("Не удалось создать временный файл");
@@ -317,14 +262,13 @@ void addTask(const string &file_name, int owner_id)
     {
         throw runtime_error("Ошибка записи задачи");
     }
-    replaceFile(file_name);
+    filesystem::rename(temp_name, file_name);
     cout << "Задача добавлена\n";
 }
 
 // вывод своих задач
 void printAllTasks(const string &file_name, int owner_id)
 {
-    checkBackup(file_name);
     ifstream file(file_name, ios::binary);
     checkFile(file);
     Task task;
@@ -346,7 +290,6 @@ void printAllTasks(const string &file_name, int owner_id)
 
 void searchTask(const string &file_name, int owner_id)
 {
-    checkBackup(file_name);
     int task_id = readNumber("Введите ID задачи: ");
     ifstream file(file_name, ios::binary);
     checkFile(file);
@@ -394,12 +337,11 @@ void saveChanges(const string &file_name, int owner_id, Task &changed_task, bool
     {
         throw runtime_error("Ошибка ID задачи в файле");
     }
-    replaceFile(file_name);
+    filesystem::rename(temp_name, file_name);
 }
 
 void editTask(const string &file_name, int owner_id)
 {
-    checkBackup(file_name);
     int task_id = readNumber("Введите ID задачи: ");
     ifstream file(file_name, ios::binary);
     checkFile(file);
@@ -422,7 +364,6 @@ void editTask(const string &file_name, int owner_id)
 
 void changeTaskStatus(const string &file_name, int owner_id)
 {
-    checkBackup(file_name);
     int task_id = readNumber("Введите ID задачи: ");
     ifstream file(file_name, ios::binary);
     checkFile(file);
@@ -445,7 +386,6 @@ void changeTaskStatus(const string &file_name, int owner_id)
 
 void deleteTask(const string &file_name, int owner_id)
 {
-    checkBackup(file_name);
     int task_id = readNumber("Введите ID задачи: ");
     ifstream file(file_name, ios::binary);
     checkFile(file);

@@ -4,18 +4,26 @@
 #include <fstream>
 #include <iostream>
 #include <stdexcept>
+#include <algorithm>
+#include <vector>
 
 using namespace std;
 
 const string COMPLETED_FILE = "completed.dat";
 
-void saveCompletedTasks(const string &file_name, int owner_id)
+static ifstream openReportTasks(const string &file_name)
 {
     ifstream input(file_name, ios::binary);
-    if (!input)
+    if (input || filesystem::exists(file_name))
     {
-        throw runtime_error("Не удалось открыть файл задач");
+        checkFile(input);
     }
+    return input;
+}
+
+void saveCompletedTasks(const string &file_name, int owner_id)
+{
+    ifstream input = openReportTasks(file_name);
 
     string temp_name = COMPLETED_FILE + ".tmp";
     ofstream output(temp_name, ios::binary);
@@ -26,18 +34,13 @@ void saveCompletedTasks(const string &file_name, int owner_id)
 
     bool found = false;
     Task task;
-    while (readTask(input, task))
+    while (input && readTask(input, task))
     {
         if (task.owner_id == owner_id && task.done == 1)
         {
             writeTask(output, task);
             found = true;
         }
-    }
-
-    if (input.bad() || !input.eof())
-    {
-        throw runtime_error("Не удалось прочитать файл задач");
     }
 
     output.close();
@@ -64,11 +67,7 @@ void printCompletedTasks(int owner_id)
 
 void printStatistics(const string &file_name, int owner_id)
 {
-    ifstream input(file_name, ios::binary);
-    if (!input && filesystem::exists(file_name))
-    {
-        throw runtime_error("Не удалось открыть файл задач");
-    }
+    ifstream input = openReportTasks(file_name);
 
     int total = 0;
     int done_count = 0;
@@ -85,11 +84,6 @@ void printStatistics(const string &file_name, int owner_id)
         }
     }
 
-    if (input.bad())
-    {
-        throw runtime_error("Не удалось прочитать файл задач");
-    }
-
     cout << "Всего задач: " << total << '\n';
     cout << "Выполнено: " << done_count << '\n';
     cout << "Не выполнено: " << total - done_count << '\n';
@@ -101,5 +95,124 @@ void printStatistics(const string &file_name, int owner_id)
     else
     {
         cout << "Процент выполнения: " << done_count * 100.0 / total << "%\n";
+    }
+}
+
+void printSortedTasks(const string &file_name, int owner_id)
+{
+    int field = readNumber("Сортировка (1 - приоритет, 2 - дата): ");
+    if (field != 1 && field != 2)
+    {
+        cout << "Некорректное поле сортировки\n";
+        return;
+    }
+
+    int direction = readNumber("Порядок (1 - по возрастанию, 2 - по убыванию): ");
+    if (direction != 1 && direction != 2)
+    {
+        cout << "Некорректный порядок сортировки\n";
+        return;
+    }
+
+    ifstream input = openReportTasks(file_name);
+    vector<Task> tasks;
+    Task task;
+    while (input && readTask(input, task))
+    {
+        if (task.owner_id == owner_id)
+        {
+            tasks.push_back(task);
+        }
+    }
+
+    if (tasks.empty())
+    {
+        cout << "Список задач пуст\n";
+        return;
+    }
+
+    stable_sort(tasks.begin(), tasks.end(), [field, direction](const Task &left, const Task &right)
+    {
+        long long left_value = left.priority;
+        long long right_value = right.priority;
+        if (field == 2)
+        {
+            // Число в виде ГГГГММДД сравнивается по году, месяцу и дню.
+            left_value = left.year * 10000LL + left.month * 100 + left.day;
+            right_value = right.year * 10000LL + right.month * 100 + right.day;
+        }
+
+        if (direction == 1)
+        {
+            return left_value < right_value;
+        }
+        return left_value > right_value;
+    });
+
+    for (const Task &sorted_task : tasks)
+    {
+        sorted_task.print();
+    }
+}
+
+void printFilteredTasks(const string &file_name, int owner_id)
+{
+    int field = readNumber("Фильтр (1 - категория, 2 - приоритет, 3 - статус): ");
+    string category;
+    int value = 0;
+
+    switch (field)
+    {
+        case 1:
+            cout << "Введите категорию: ";
+            if (!getline(cin, category))
+            {
+                return;
+            }
+            if (category.find_first_not_of(" \t") == string::npos)
+            {
+                cout << "Категория не может быть пустой\n";
+                return;
+            }
+            break;
+        case 2:
+            value = readNumber("Приоритет (1 - низкий, 2 - средний, 3 - высокий): ");
+            if (value < 1 || value > 3)
+            {
+                cout << "Некорректный приоритет\n";
+                return;
+            }
+            break;
+        case 3:
+            value = readNumber("Статус (0 - не выполнена, 1 - выполнена): ");
+            if (value != 0 && value != 1)
+            {
+                cout << "Некорректный статус\n";
+                return;
+            }
+            break;
+        default:
+            cout << "Некорректный фильтр\n";
+            return;
+    }
+
+    ifstream input = openReportTasks(file_name);
+    bool found = false;
+    Task task;
+    while (input && readTask(input, task))
+    {
+        if (task.owner_id == owner_id &&
+            ((field == 1 && category == task.category) ||
+             (field == 2 && value == task.priority) ||
+             (field == 3 && value == task.done)))
+        {
+            task.print();
+            found = true;
+        }
+    }
+
+    if (!found)
+    {
+        cout << "Задачи не найдены\n";
     }
 }
