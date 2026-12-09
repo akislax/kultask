@@ -19,7 +19,11 @@ public:
 
 void checkFile(std::istream &file);
 bool readTask(std::istream &file, Task &task);
+bool findTask(std::istream &file, int task_id, int owner_id, Task &task);
 void writeTask(std::ostream &file, const Task &task);
+int getDaysInMonth(int month, int year);
+void saveNewTask(const std::string &file_name, int owner_id, Task &new_task);
+void saveChanges(const std::string &file_name, int owner_id, Task &changed_task, bool delete_task);
 
 int readNumber(const char *message);
 void addTask(const std::string &file_name, int owner_id);

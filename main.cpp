@@ -1,6 +1,7 @@
 #include "task.h"
 #include "auth.h"
 #include "reports.h"
+#include <QApplication>
 #include <iostream>
 #include <string>
 #include <stdexcept>
@@ -28,7 +29,9 @@ enum class OptionForMenu
     FilterTasks = 11
 };
 
-int main()
+void showLogin();
+
+int runConsole()
 {
 #ifdef _WIN32
     SetConsoleOutputCP(CP_UTF8);
@@ -161,4 +164,16 @@ int main()
             cout << error.what() << '\n';
         }
     }
+}
+
+int main(int argc, char *argv[])
+{
+    if (argc > 1 && string(argv[1]) == "--console")
+    {
+        return runConsole();
+    }
+
+    QApplication app(argc, argv);
+    showLogin();
+    return 0;
 }

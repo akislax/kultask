@@ -217,17 +217,9 @@ bool findTask(istream &file, int task_id, int owner_id, Task &task)
     return false;
 }
 
-// добавление новой задачи
-void addTask(const string &file_name, int owner_id)
+// сохраняем новую задачу
+void saveNewTask(const string &file_name, int owner_id, Task &new_task)
 {
-    Task new_task = {};
-    new_task.input();
-    if (readNumber("Сохранить задачу? 1 - да, 0 - нет: ") != 1)
-    {
-        cout << "Добавление отменено\n";
-        return;
-    }
-
     string temp_name = file_name + ".tmp";
     ofstream temp_file(temp_name, ios::binary);
     if (!temp_file)
@@ -263,6 +255,20 @@ void addTask(const string &file_name, int owner_id)
         throw runtime_error("Ошибка записи задачи");
     }
     filesystem::rename(temp_name, file_name);
+}
+
+// добавление новой задачи
+void addTask(const string &file_name, int owner_id)
+{
+    Task new_task = {};
+    new_task.input();
+    if (readNumber("Сохранить задачу? 1 - да, 0 - нет: ") != 1)
+    {
+        cout << "Добавление отменено\n";
+        return;
+    }
+
+    saveNewTask(file_name, owner_id, new_task);
     cout << "Задача добавлена\n";
 }
 
