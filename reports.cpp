@@ -177,39 +177,41 @@ void printFilteredTasks(const string &file_name, int owner_id)
     string category;
     int value = 0;
 
-    switch (field)
+    if (field == 1)
     {
-        case 1:
-            cout << "Введите категорию: ";
-            if (!getline(cin, category))
-            {
-                return;
-            }
-            if (category.find_first_not_of(" \t") == string::npos)
-            {
-                cout << "Категория не может быть пустой\n";
-                return;
-            }
-            break;
-        case 2:
-            value = readNumber("Приоритет (1 - низкий, 2 - средний, 3 - высокий): ");
-            if (value < 1 || value > 3)
-            {
-                cout << "Некорректный приоритет\n";
-                return;
-            }
-            break;
-        case 3:
-            value = readNumber("Статус (0 - не выполнена, 1 - выполнена): ");
-            if (value != 0 && value != 1)
-            {
-                cout << "Некорректный статус\n";
-                return;
-            }
-            break;
-        default:
-            cout << "Некорректный фильтр\n";
+        cout << "Введите категорию: ";
+        if (!getline(cin, category))
+        {
             return;
+        }
+        if (category.find_first_not_of(" \t") == string::npos)
+        {
+            cout << "Категория не может быть пустой\n";
+            return;
+        }
+    }
+    else if (field == 2)
+    {
+        value = readNumber("Приоритет (1 - низкий, 2 - средний, 3 - высокий): ");
+        if (value < 1 || value > 3)
+        {
+            cout << "Некорректный приоритет\n";
+            return;
+        }
+    }
+    else if (field == 3)
+    {
+        value = readNumber("Статус (0 - не выполнена, 1 - выполнена): ");
+        if (value != 0 && value != 1)
+        {
+            cout << "Некорректный статус\n";
+            return;
+        }
+    }
+    else
+    {
+        cout << "Некорректный фильтр\n";
+        return;
     }
 
     ifstream input = openReportTasks(file_name);
