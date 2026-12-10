@@ -1,4 +1,5 @@
 #include "auth.h"
+#include "reports.h"
 #include "task.h"
 #include <QButtonGroup>
 #include <QByteArray>
@@ -34,6 +35,28 @@ static QString taskDate(const Task& task)
     while (year.size() < 4) year = "0" + year;
 
     return day + "." + month + "." + year;
+}
+
+static void prepareTable(QTableWidget& table)
+{
+    table.setColumnCount(6);
+    table.setHorizontalHeaderLabels({"ID", "Название", "Категория", "Приоритет", "Дата выполнения", "Состояние"});
+    table.setSelectionBehavior(QAbstractItemView::SelectRows);
+    table.setSelectionMode(QAbstractItemView::SingleSelection);
+    table.setEditTriggers(QAbstractItemView::NoEditTriggers);
+}
+
+static void addTaskRow(QTableWidget& table, const Task& task)
+{
+    int row = table.rowCount();
+    table.insertRow(row);
+    QStringList cells = {QString::number(task.id), QString::fromUtf8(task.title),
+                         QString::fromUtf8(task.category), priorities[task.priority - 1],
+                         taskDate(task), statuses[task.done]};
+    for (int column = 0; column < cells.size(); column++)
+    {
+        table.setItem(row, column, new QTableWidgetItem(cells[column]));
+    }
 }
 
 class TaskForm : public QDialog
@@ -119,19 +142,24 @@ class TasksWindow : public QDialog
 
     const string file_name = "tasks.dat";
     int owner_id;
-    QTableWidget table{0, 6};
+    QTableWidget table;
     QLabel message;
     QButtonGroup actions;
+    QLineEdit search_input, category_input;
+    QComboBox sort_field, sort_direction, filter_field, filter_value;
+    int search_id = 0;
+    int sort_by = 0;
+    int sort_order = 1;
+    int filter_by = 0;
+    int filter_number = 0;
+    QString filter_category;
 
 public:
     TasksWindow(int user_id) : owner_id(user_id)
     {
         setWindowTitle("Kultask — Мои задачи");
         resize(850, 420);
-        table.setHorizontalHeaderLabels({"ID", "Название", "Категория", "Приоритет", "Дата выполнения", "Состояние"});
-        table.setSelectionBehavior(QAbstractItemView::SelectRows);
-        table.setSelectionMode(QAbstractItemView::SingleSelection);
-        table.setEditTriggers(QAbstractItemView::NoEditTriggers);
+        prepareTable(table);
 
         QPushButton* add = new QPushButton("Добавить");
         QPushButton* edit = new QPushButton("Изменить");
@@ -149,9 +177,19 @@ public:
         buttons -> addWidget(exit);
 
         QVBoxLayout* layout = new QVBoxLayout(this);
+        addViewControls(layout);
         layout -> addWidget(&table);
         layout -> addWidget(&message);
         layout -> addLayout(buttons);
+
+        QPushButton* save_completed = new QPushButton("Сформировать второй файл");
+        QPushButton* show_completed = new QPushButton("Просмотреть второй файл");
+        QPushButton* statistics = new QPushButton("Статистика");
+        QHBoxLayout* report_buttons = new QHBoxLayout;
+        report_buttons -> addWidget(save_completed);
+        report_buttons -> addWidget(show_completed);
+        report_buttons -> addWidget(statistics);
+        layout -> addLayout(report_buttons);
 
         actions.addButton(add, Add);
         actions.addButton(edit, Edit);
@@ -161,10 +199,112 @@ public:
         connect(&actions, &QButtonGroup::idClicked, this, &TasksWindow::changeTask);
         connect(logout, &QPushButton::clicked, this, &QDialog::accept);
         connect(exit, &QPushButton::clicked, this, &QDialog::reject);
+        connect(save_completed, &QPushButton::clicked, this, &TasksWindow::saveCompleted);
+        connect(show_completed, &QPushButton::clicked, this, &TasksWindow::showCompleted);
+        connect(statistics, &QPushButton::clicked, this, &TasksWindow::showStatistics);
         refreshTable("");
     }
 
 private:
+    void addViewControls(QVBoxLayout* layout)
+    {
+        search_input.setPlaceholderText("ID задачи");
+        QPushButton* search = new QPushButton("Найти");
+        QHBoxLayout* search_line = new QHBoxLayout;
+        search_line -> addWidget(&search_input);
+        search_line -> addWidget(search);
+        layout -> addLayout(search_line);
+        connect(search, &QPushButton::clicked, this, &TasksWindow::searchById);
+
+        sort_field.addItems({"Приоритет", "Дата выполнения"});
+        sort_direction.addItems({"По возрастанию", "По убыванию"});
+        QPushButton* sort = new QPushButton("Применить");
+        QHBoxLayout* sort_line = new QHBoxLayout;
+        sort_line -> addWidget(new QLabel("Сортировка"));
+        sort_line -> addWidget(&sort_field);
+        sort_line -> addWidget(&sort_direction);
+        sort_line -> addWidget(sort);
+        layout -> addLayout(sort_line);
+        connect(sort, &QPushButton::clicked, this, &TasksWindow::applySort);
+
+        filter_field.addItems({"Категория", "Приоритет", "Состояние"});
+        category_input.setPlaceholderText("Введите категорию");
+        QPushButton* filter = new QPushButton("Применить");
+        QPushButton* reset = new QPushButton("Сбросить");
+        QHBoxLayout* filter_line = new QHBoxLayout;
+        filter_line -> addWidget(new QLabel("Фильтр"));
+        filter_line -> addWidget(&filter_field);
+        filter_line -> addWidget(&category_input);
+        filter_line -> addWidget(&filter_value);
+        filter_line -> addWidget(filter);
+        filter_line -> addWidget(reset);
+        layout -> addLayout(filter_line);
+        connect(&filter_field, &QComboBox::currentIndexChanged, this, &TasksWindow::chooseFilter);
+        connect(filter, &QPushButton::clicked, this, &TasksWindow::applyFilter);
+        connect(reset, &QPushButton::clicked, this, &TasksWindow::resetView);
+        chooseFilter(0);
+    }
+
+    void searchById()
+    {
+        int task_id = search_input.text().toInt();
+        if (task_id <= 0)
+        {
+            message.setText("Введите положительный ID задачи");
+            return;
+        }
+
+        search_id = task_id;
+        filter_by = 0;
+        refreshTable("");
+    }
+
+    void applySort()
+    {
+        sort_by = sort_field.currentIndex() + 1;
+        sort_order = sort_direction.currentIndex() + 1;
+        refreshTable("");
+    }
+
+    void chooseFilter(int field)
+    {
+        category_input.setVisible(field == 0);
+        filter_value.setVisible(field != 0);
+        filter_value.clear();
+        if (field == 1) filter_value.addItems(priorities);
+        if (field == 2) filter_value.addItems(statuses);
+    }
+
+    void applyFilter()
+    {
+        int field = filter_field.currentIndex() + 1;
+        if (field == 1 && category_input.text().trimmed().isEmpty())
+        {
+            message.setText("Категория не может быть пустой");
+            return;
+        }
+
+        filter_by = field;
+        filter_category = category_input.text();
+        filter_number = filter_value.currentIndex();
+        search_id = 0;
+        search_input.clear();
+        refreshTable("");
+    }
+
+    void resetView()
+    {
+        search_id = 0;
+        sort_by = 0;
+        filter_by = 0;
+        search_input.clear();
+        category_input.clear();
+        sort_field.setCurrentIndex(0);
+        sort_direction.setCurrentIndex(0);
+        filter_field.setCurrentIndex(0);
+        refreshTable("");
+    }
+
     void refreshTable(QString result)
     {
         table.setRowCount(0);
@@ -174,19 +314,37 @@ private:
             if (input || filesystem::exists(file_name)) checkFile(input);
 
             Task task;
+            if (search_id != 0)
+            {
+                if (input && findTask(input, search_id, owner_id, task))
+                {
+                    addTaskRow(table, task);
+                    table.resizeColumnsToContents();
+                    message.setText(result);
+                }
+                else
+                {
+                    if (!result.isEmpty()) result += ". ";
+                    message.setText(result + "Задача не найдена");
+                }
+                return;
+            }
+
+            vector<Task> tasks;
             while (input && readTask(input, task))
             {
                 if (task.owner_id != owner_id) continue;
+                if (filter_by == 1 && QString::fromUtf8(task.category) != filter_category) continue;
+                if (filter_by == 2 && task.priority != filter_number + 1) continue;
+                if (filter_by == 3 && task.done != filter_number) continue;
 
-                int row = table.rowCount();
-                table.insertRow(row);
-                QStringList cells = {QString::number(task.id), QString::fromUtf8(task.title),
-                                     QString::fromUtf8(task.category), priorities[task.priority - 1],
-                                     taskDate(task), statuses[task.done]};
-                for (int column = 0; column < cells.size(); column++)
-                {
-                    table.setItem(row, column, new QTableWidgetItem(cells[column]));
-                }
+                if (sort_by == 0) addTaskRow(table, task);
+                else tasks.push_back(task);
+            }
+            if (sort_by != 0)
+            {
+                sortTasks(tasks, sort_by, sort_order);
+                for (const Task& sorted_task : tasks) addTaskRow(table, sorted_task);
             }
         }
         catch (const exception& error)
@@ -200,9 +358,86 @@ private:
         if (table.rowCount() == 0)
         {
             if (!result.isEmpty()) result += ". ";
-            result += "Список задач пуст";
+            if (filter_by != 0) result += "Нет подходящих задач";
+            else result += "Список задач пуст";
         }
         message.setText(result);
+    }
+
+    void saveCompleted()
+    {
+        try
+        {
+            if (buildCompletedFile(file_name, owner_id)) message.setText("Второй файл сформирован");
+            else message.setText("Выполненных задач нет. Создан пустой файл");
+        }
+        catch (const exception& error)
+        {
+            QMessageBox::warning(this, "Ошибка", QString::fromUtf8(error.what()));
+        }
+    }
+
+    void showCompleted()
+    {
+        try
+        {
+            ifstream input(COMPLETED_FILE, ios::binary);
+            if (!input && !filesystem::exists(COMPLETED_FILE))
+            {
+                QMessageBox::warning(this, "Второй файл", "Файл не найден");
+                return;
+            }
+            checkFile(input);
+
+            QDialog window(this);
+            window.setWindowTitle("Выполненные задачи");
+            window.resize(720, 340);
+            QTableWidget completed_table;
+            prepareTable(completed_table);
+            Task task;
+            while (readTask(input, task))
+            {
+                if (task.owner_id == owner_id) addTaskRow(completed_table, task);
+            }
+            input.close();
+            completed_table.resizeColumnsToContents();
+
+            QLabel result("Список задач пуст");
+            QPushButton close("Закрыть");
+            QVBoxLayout layout(&window);
+            layout.addWidget(&completed_table);
+            if (completed_table.rowCount() == 0) layout.addWidget(&result);
+            layout.addWidget(&close);
+            connect(&close, &QPushButton::clicked, &window, &QDialog::accept);
+            window.exec();
+        }
+        catch (const exception& error)
+        {
+            QMessageBox::warning(this, "Ошибка", QString::fromUtf8(error.what()));
+        }
+    }
+
+    void showStatistics()
+    {
+        try
+        {
+            int total, done_count;
+            countTasks(file_name, owner_id, total, done_count);
+
+            QString result = "Всего задач: " + QString::number(total);
+            result += "\nВыполнено: " + QString::number(done_count);
+            result += "\nНе выполнено: " + QString::number(total - done_count);
+            if (total == 0) result += "\nНет данных для расчёта процента";
+            else result += "\nПроцент выполнения: " + QString::number(done_count * 100.0 / total) + " %";
+
+            QMessageBox window(QMessageBox::Information, "Статистика", result, QMessageBox::NoButton, this);
+            window.addButton("Закрыть", QMessageBox::AcceptRole);
+            window.exec();
+        }
+        catch (const exception& error)
+        {
+            QMessageBox::warning(this, "Ошибка", QString::fromUtf8(error.what()));
+        }
     }
 
     void changeTask(int action)

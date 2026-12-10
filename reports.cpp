@@ -21,7 +21,7 @@ static ifstream openReportTasks(const string &file_name)
     return input;
 }
 
-void saveCompletedTasks(const string &file_name, int owner_id)
+bool buildCompletedFile(const string &file_name, int owner_id)
 {
     ifstream input = openReportTasks(file_name);
 
@@ -50,7 +50,12 @@ void saveCompletedTasks(const string &file_name, int owner_id)
     }
 
     filesystem::rename(temp_name, COMPLETED_FILE);
-    if (found)
+    return found;
+}
+
+void saveCompletedTasks(const string &file_name, int owner_id)
+{
+    if (buildCompletedFile(file_name, owner_id))
     {
         cout << "Второй файл сформирован\n";
     }
@@ -65,12 +70,12 @@ void printCompletedTasks(int owner_id)
     printAllTasks(COMPLETED_FILE, owner_id);
 }
 
-void printStatistics(const string &file_name, int owner_id)
+void countTasks(const string &file_name, int owner_id, int &total, int &done_count)
 {
     ifstream input = openReportTasks(file_name);
 
-    int total = 0;
-    int done_count = 0;
+    total = 0;
+    done_count = 0;
     Task task;
     while (input && readTask(input, task))
     {
@@ -84,6 +89,12 @@ void printStatistics(const string &file_name, int owner_id)
         }
     }
 
+}
+
+void printStatistics(const string &file_name, int owner_id)
+{
+    int total, done_count;
+    countTasks(file_name, owner_id, total, done_count);
     cout << "Всего задач: " << total << '\n';
     cout << "Выполнено: " << done_count << '\n';
     cout << "Не выполнено: " << total - done_count << '\n';
@@ -131,6 +142,15 @@ void printSortedTasks(const string &file_name, int owner_id)
         return;
     }
 
+    sortTasks(tasks, field, direction);
+    for (const Task &sorted_task : tasks)
+    {
+        sorted_task.print();
+    }
+}
+
+void sortTasks(vector<Task> &tasks, int field, int direction)
+{
     stable_sort(tasks.begin(), tasks.end(), [field, direction](const Task &left, const Task &right)
     {
         long long left_value = left.priority;
@@ -149,10 +169,6 @@ void printSortedTasks(const string &file_name, int owner_id)
         return left_value > right_value;
     });
 
-    for (const Task &sorted_task : tasks)
-    {
-        sorted_task.print();
-    }
 }
 
 void printFilteredTasks(const string &file_name, int owner_id)
