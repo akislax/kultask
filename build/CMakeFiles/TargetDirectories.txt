@@ -1,3 +1,0 @@
-/home/maki/Desktop/kultask/build/CMakeFiles/kultask.dir
-/home/maki/Desktop/kultask/build/CMakeFiles/edit_cache.dir
-/home/maki/Desktop/kultask/build/CMakeFiles/rebuild_cache.dir
