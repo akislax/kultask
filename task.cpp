@@ -1,413 +1,437 @@
 #include "task.h"
-#include <iostream>
-#include <fstream>
-#include <filesystem>
-#include <stdexcept>
+#include "calendar.h"
+#include <QDataStream>
+#include <QFile>
+#include <QFileInfo>
+#include <QSaveFile>
 #include <climits>
+#include <stdexcept>
 
 using namespace std;
 
-// количество дней в месяце
-int getDaysInMonth(int month, int year)
+const unsigned int taskFormat = 0x4B545301; // Отметка формата уже записанных задач.
+const unsigned int maxTitleLength = 63;
+const unsigned int maxCategoryLength = 31;
+const unsigned int maxDescriptionLength = 4096;
+const unsigned int maxTagLength = 128;
+const unsigned int maxTags = 32;
+
+bool openTaskFile(QFile &file, bool missingOk)
 {
-    if (month < 1 || month > 12)
+    if (file.open(QIODevice::ReadOnly))
     {
-        return 0;
-    }
-    if (month == 2)
-    {
-        if (year % 400 == 0 || (year % 4 == 0 && year % 100 != 0))
-        {
-            return 29;
-        }
-        return 28;
-    }
-    if (month == 4 || month == 6 || month == 9 || month == 11)
-    {
-        return 30;
-    }
-    return 31;
-}
-
-// проверяем что введено именно число
-int readNumber(const char *message)
-{
-    cout << message;
-    int number;
-    string remaining_text;
-
-    if (!(cin >> number))
-    {
-        cin.clear();
-        getline(cin, remaining_text);
-        throw runtime_error("Некорректное число");
-    }
-
-    getline(cin, remaining_text);
-    for (char symbol : remaining_text)
-    {
-        if (symbol != ' ' && symbol != '\t' && symbol != '\r')
-        {
-            throw runtime_error("Некорректное число");
-        }
-    }
-    return number;
-}
-
-// ввод текста и проверка его длины
-void readText(const char *message, char *text, unsigned int text_size)
-{
-    cout << message;
-    string input;
-    if (!getline(cin, input))
-    {
-        throw runtime_error("Ввод прерван");
-    }
-    bool empty = true;
-    for (char symbol : input)
-    {
-        if (symbol == '\0')
-        {
-            throw runtime_error("Некорректный текст");
-        }
-        if (symbol != ' ' && symbol != '\t')
-        {
-            empty = false;
-        }
-    }
-    if (empty)
-    {
-        throw runtime_error("Поле не может быть пустым");
-    }
-    if (input.length() >= text_size)
-    {
-        throw runtime_error("Слишком длинный текст");
-    }
-    for (unsigned int i = 0; i < input.length(); i++)
-    {
-        text[i] = input[i];
-    }
-    text[input.length()] = '\0';
-}
-
-// ввод данных при добавлении и редактировании
-void Task::input()
-{
-    readText("Название: ", title, sizeof(title));
-    readText("Категория: ", category, sizeof(category));
-    priority = readNumber("Приоритет (1 - низкий, 2 - средний, 3 - высокий): ");
-    if (priority < 1 || priority > 3)
-    {
-        throw runtime_error("Приоритет должен быть от 1 до 3");
-    }
-    day = readNumber("День: ");
-    month = readNumber("Месяц: ");
-    year = readNumber("Год: ");
-    if (year < 1 || day < 1 || day > getDaysInMonth(month, year))
-    {
-        throw runtime_error("Некорректная дата");
-    }
-    int status = readNumber("0 - не выполнена, 1 - выполнена: ");
-    if (status != 0 && status != 1)
-    {
-        throw runtime_error("Некорректный статус");
-    }
-    done = status;
-}
-
-// вывод одной задачи
-void Task::print() const
-{
-    cout << id << ". " << title << " | " << category << " | приоритет: ";
-    if (priority == 1)
-    {
-        cout << "низкий";
-    }
-    else if (priority == 2)
-    {
-        cout << "средний";
-    }
-    else
-    {
-        cout << "высокий";
-    }
-    cout << " | до " << day << "." << month << "." << year;
-    if (done)
-    {
-        cout << " | Выполнена\n";
-    }
-    else
-    {
-        cout << " | Не выполнена\n";
-    }
-}
-
-// проверяем открытие файла
-void checkFile(istream &file)
-{
-    if (!file)
-    {
-        throw runtime_error("Не удалось открыть файл задач");
-    }
-    file.exceptions(ios::badbit); // при ошибке чтения сработает catch
-}
-
-// проверяем что в массиве есть текст и конец строки
-bool validText(const char *text, int text_size)
-{
-    bool has_text = false;
-    for (int i = 0; i < text_size; i++)
-    {
-        if (text[i] == '\0')
-        {
-            return has_text;
-        }
-        if (text[i] != ' ' && text[i] != '\t')
-        {
-            has_text = true;
-        }
-    }
-    return false;
-}
-
-// читаем одну задачу
-bool readTask(istream &file, Task &task)
-{
-    file.read((char *)&task, sizeof(Task));
-    if (file)
-    {
-        if (task.id <= 0 || task.owner_id < 0 || task.priority < 1 || task.priority > 3 || task.year < 1 || task.day < 1 || task.day > getDaysInMonth(task.month, task.year) || task.done > 1)
-        {
-            throw runtime_error("Некорректные данные в файле задач");
-        }
-        if (!validText(task.title, sizeof(task.title)) || !validText(task.category, sizeof(task.category)))
-        {
-            throw runtime_error("Некорректный текст в файле задач");
-        }
         return true;
     }
-    if (file.gcount() != 0)
+    QFileInfo info(file.fileName());
+    if (!info.exists() && !info.isSymLink())
     {
-        throw runtime_error("Файл поврежден");
+        if (missingOk)
+        {
+            return false;
+        }
+        throw runtime_error("Файл не найден");
     }
-    return false;
+    throw runtime_error("Не удалось открыть файл задач");
 }
 
-// записываем одну задачу
-void writeTask(ostream &file, const Task &task)
+bool validText(const string &text, unsigned int maxLength)
 {
-    file.write((const char *)&task, sizeof(Task));
+    if (text.size() > maxLength || text.find('\0') != string::npos)
+    {
+        return false;
+    }
+    return !QString::fromStdString(text).trimmed().isEmpty();
 }
 
-// поиск своей задачи по ID
-bool findTask(istream &file, int task_id, int owner_id, Task &task)
+// Проверяем длину перед чтением текста из файла.
+string readText(QDataStream &input, unsigned int maxLength)
 {
-    if (task_id <= 0)
+    unsigned int length = 0;
+    input >> length;
+    if (input.status() != QDataStream::Ok || length > maxLength)
     {
-        throw runtime_error("ID должен быть положительным");
+        throw runtime_error("Не удалось прочитать файл. Проверьте его содержимое");
     }
-    while (readTask(file, task))
+
+    int size = length;
+    string text(size, '\0');
+    if (size > 0 && input.readRawData(text.data(), size) != size)
     {
-        if (task.id == task_id && task.owner_id == owner_id)
+        throw runtime_error("Не удалось прочитать файл. Проверьте его содержимое");
+    }
+    if (text.find('\0') != string::npos || QString::fromStdString(text).toStdString() != text)
+    {
+        throw runtime_error("В файле есть повреждённая запись");
+    }
+    return text;
+}
+
+void writeText(QDataStream &output, const string &text)
+{
+    unsigned int length = text.size();
+    output << length;
+    int size = length;
+    if (size > 0 && output.writeRawData(text.data(), size) != size)
+    {
+        throw runtime_error("Не удалось сохранить данные");
+    }
+}
+
+void validateTask(const Task &task)
+{
+    if (task.title.size() > maxTitleLength)
+    {
+        throw runtime_error("Слишком длинное название задачи");
+    }
+    if (!validText(task.title, maxTitleLength))
+    {
+        throw runtime_error("Введите название задачи");
+    }
+    if (task.category.size() > maxCategoryLength)
+    {
+        throw runtime_error("Слишком длинное название категории");
+    }
+    if (!validText(task.category, maxCategoryLength))
+    {
+        throw runtime_error("Введите категорию");
+    }
+    if (task.description.size() > maxDescriptionLength || task.description.find('\0') != string::npos)
+    {
+        throw runtime_error("Некорректное описание задачи");
+    }
+    if (task.priority < 1 || task.priority > 3)
+    {
+        throw runtime_error("Выберите приоритет");
+    }
+    if (task.repeatType < 0 || task.repeatType > 4)
+    {
+        throw runtime_error("Выберите вид повторения");
+    }
+
+    QDate date = taskDate(task);
+    QTime time(task.hour, task.minute);
+    if (task.year < 1 || task.year > 9999 || !date.isValid() || !time.isValid())
+    {
+        throw runtime_error("Проверьте дату и время задачи");
+    }
+    if (task.tags.size() > maxTags)
+    {
+        throw runtime_error("В задаче может быть до 32 тегов");
+    }
+    for (const string &tag : task.tags)
+    {
+        if (!validText(tag, maxTagLength))
+        {
+            throw runtime_error("Некорректный или слишком длинный тег");
+        }
+    }
+}
+
+bool readTask(QDataStream &input, Task &task)
+{
+    if (input.atEnd())
+    {
+        return false;
+    }
+
+    unsigned int format = 0;
+    input >> format >> task.id >> task.ownerId;
+    if (input.status() != QDataStream::Ok || format != taskFormat)
+    {
+        throw runtime_error("Файл задач повреждён или создан другой версией");
+    }
+    if (task.id <= 0 || task.ownerId <= 0)
+    {
+        throw runtime_error("В файле задач есть повреждённая запись");
+    }
+
+    task.title = readText(input, maxTitleLength);
+    task.description = readText(input, maxDescriptionLength);
+    task.category = readText(input, maxCategoryLength);
+
+    unsigned char done = 0; // Состояние задачи хранится в одном байте.
+    unsigned int tagCount = 0;
+    input >> task.priority >> task.day >> task.month >> task.year;
+    input >> task.hour >> task.minute >> done >> task.repeatType >> tagCount;
+    if (input.status() != QDataStream::Ok || done > 1 || tagCount > maxTags)
+    {
+        throw runtime_error("В файле задач есть повреждённая запись");
+    }
+
+    task.done = done == 1;
+    task.tags.clear();
+    for (unsigned int i = 0; i < tagCount; i++)
+    {
+        task.tags.push_back(readText(input, maxTagLength));
+    }
+    validateTask(task);
+    return true;
+}
+
+void writeTask(QDataStream &output, const Task &task)
+{
+    output << taskFormat << task.id << task.ownerId;
+    writeText(output, task.title);
+    writeText(output, task.description);
+    writeText(output, task.category);
+
+    unsigned char done = task.done;
+    unsigned int tagCount = task.tags.size();
+    output << task.priority << task.day << task.month << task.year;
+    output << task.hour << task.minute << done << task.repeatType << tagCount;
+    for (const string &tag : task.tags)
+    {
+        writeText(output, tag);
+    }
+    if (output.status() != QDataStream::Ok)
+    {
+        throw runtime_error("Не удалось сохранить задачу");
+    }
+}
+
+static void openTaskOutput(QSaveFile &file)
+{
+    if (!file.open(QIODevice::WriteOnly))
+    {
+        throw runtime_error("Не удалось сохранить задачи");
+    }
+}
+
+static void finishTaskOutput(QFile &file, QSaveFile &tempFile)
+{
+    file.close();
+    if (!tempFile.commit())
+    {
+        throw runtime_error("Не удалось сохранить задачи");
+    }
+}
+
+bool findTask(const QString &fileName, int taskId, int ownerId, Task &task)
+{
+    if (taskId <= 0)
+    {
+        throw runtime_error("Введите положительный ID задачи");
+    }
+
+    QFile file(fileName);
+    openTaskFile(file);
+    QDataStream input(&file);
+    input.setVersion(QDataStream::Qt_6_0);
+    while (readTask(input, task))
+    {
+        if (task.id == taskId && task.ownerId == ownerId)
         {
             return true;
         }
     }
-    cout << "Задача не найдена\n";
     return false;
 }
 
-// сохраняем новую задачу
-void saveNewTask(const string &file_name, int owner_id, Task &new_task)
+bool matchesTitle(const Task &task, const QString &title)
 {
-    string temp_name = file_name + ".tmp";
-    ofstream temp_file(temp_name, ios::binary);
-    if (!temp_file)
-    {
-        throw runtime_error("Не удалось создать временный файл");
-    }
-    int max_id = 0;
-    if (filesystem::exists(file_name))
-    {
-        ifstream file(file_name, ios::binary);
-        checkFile(file);
-        Task task;
-        // копируем задачи и ищем максимальный ID
-        while (readTask(file, task))
-        {
-            if (task.id > max_id)
-            {
-                max_id = task.id;
-            }
-            writeTask(temp_file, task);
-        }
-    }
-    if (max_id == INT_MAX)
-    {
-        throw runtime_error("Нельзя создать новый ID");
-    }
-    new_task.id = max_id + 1;
-    new_task.owner_id = owner_id;
-    writeTask(temp_file, new_task);
-    temp_file.close();
-    if (!temp_file)
-    {
-        throw runtime_error("Ошибка записи задачи");
-    }
-    filesystem::rename(temp_name, file_name);
+    return QString::fromStdString(task.title).contains(title, Qt::CaseInsensitive);
 }
 
-// добавление новой задачи
-void addTask(const string &file_name, int owner_id)
+// Пока переносим записи во временный файл, находим наибольший ID.
+void saveNewTask(const QString &fileName, int ownerId, Task &newTask)
 {
-    Task new_task = {};
-    new_task.input();
-    if (readNumber("Сохранить задачу? 1 - да, 0 - нет: ") != 1)
+    validateTask(newTask);
+    if (ownerId <= 0)
     {
-        cout << "Добавление отменено\n";
+        throw runtime_error("Войдите в учётную запись");
+    }
+
+    QFile file(fileName);
+    bool hasTasks = openTaskFile(file, true);
+    QSaveFile tempFile(fileName);
+    openTaskOutput(tempFile);
+
+    QDataStream input(&file), output(&tempFile);
+    // В существующих файлах использована версия Qt 6.0.
+    input.setVersion(QDataStream::Qt_6_0);
+    output.setVersion(QDataStream::Qt_6_0);
+
+    int maxId = 0;
+    Task task;
+    while (hasTasks && readTask(input, task))
+    {
+        if (task.id > maxId)
+        {
+            maxId = task.id;
+        }
+        writeTask(output, task);
+    }
+    if (maxId == INT_MAX)
+    {
+        throw runtime_error("Нельзя создать новую задачу");
+    }
+
+    newTask.id = maxId + 1;
+    newTask.ownerId = ownerId;
+    writeTask(output, newTask);
+    finishTaskOutput(file, tempFile);
+}
+
+void saveChanges(const QString &fileName, int ownerId, const Task &changedTask)
+{
+    validateTask(changedTask);
+    if (changedTask.ownerId != ownerId)
+    {
+        throw runtime_error("Задача не найдена");
+    }
+
+    QFile file(fileName);
+    openTaskFile(file);
+    QSaveFile tempFile(fileName);
+    openTaskOutput(tempFile);
+    QDataStream input(&file), output(&tempFile);
+    input.setVersion(QDataStream::Qt_6_0);
+    output.setVersion(QDataStream::Qt_6_0);
+
+    int changedCount = 0;
+    Task task;
+    while (readTask(input, task))
+    {
+        if (task.id == changedTask.id && task.ownerId == ownerId)
+        {
+            task = changedTask;
+            changedCount++;
+        }
+        writeTask(output, task);
+    }
+    if (changedCount != 1)
+    {
+        throw runtime_error("Не удалось определить задачу для изменения");
+    }
+    finishTaskOutput(file, tempFile);
+}
+
+void setTaskDone(Task &task, bool done)
+{
+    if (done && !task.done && task.repeatType != 0)
+    {
+        moveTaskDate(task);
         return;
     }
-
-    saveNewTask(file_name, owner_id, new_task);
-    cout << "Задача добавлена\n";
+    task.done = done;
 }
 
-// вывод своих задач
-void printAllTasks(const string &file_name, int owner_id)
+void changeTasks(const QString &fileName, int ownerId, const vector<int> &ids, bool deleteTasks)
 {
-    ifstream file(file_name, ios::binary);
-    checkFile(file);
-    Task task;
-    bool found = false;
-    cout << "\n Мои задачи \n";
-    while (readTask(file, task))
+    if (ids.empty())
     {
-        if (task.owner_id == owner_id)
+        throw runtime_error("Выберите задачи");
+    }
+
+    QFile file(fileName);
+    openTaskFile(file);
+    QSaveFile tempFile(fileName);
+    openTaskOutput(tempFile);
+    QDataStream input(&file), output(&tempFile);
+    input.setVersion(QDataStream::Qt_6_0);
+    output.setVersion(QDataStream::Qt_6_0);
+
+    // По одной отметке для каждого выбранного ID, сами записи читаем по одной.
+    vector<bool> found(ids.size(), false);
+    Task task;
+    while (readTask(input, task))
+    {
+        bool selected = false;
+        if (task.ownerId == ownerId)
         {
-            task.print();
-            found = true;
+            for (size_t i = 0; i < ids.size(); i++)
+            {
+                if (ids[i] == task.id)
+                {
+                    if (found[i])
+                    {
+                        throw runtime_error("В файле повторяется задача");
+                    }
+                    found[i] = true;
+                    selected = true;
+                }
+            }
         }
-    }
-    if (!found)
-    {
-        cout << "Список задач пуст\n";
-    }
-}
-
-void searchTask(const string &file_name, int owner_id)
-{
-    int task_id = readNumber("Введите ID задачи: ");
-    ifstream file(file_name, ios::binary);
-    checkFile(file);
-    Task task;
-    if (findTask(file, task_id, owner_id, task))
-    {
-        task.print();
-    }
-}
-
-// записываем задачи заново, меняем только выбранную
-void saveChanges(const string &file_name, int owner_id, Task &changed_task, bool delete_task)
-{
-    ifstream file(file_name, ios::binary);
-    checkFile(file);
-    string temp_name = file_name + ".tmp";
-    ofstream temp_file(temp_name, ios::binary);
-    if (!temp_file)
-    {
-        throw runtime_error("Не удалось создать временный файл");
-    }
-
-    Task task;
-    int changed_count = 0;
-    while (readTask(file, task))
-    {
-        if (task.id == changed_task.id && task.owner_id == owner_id)
+        if (selected)
         {
-            changed_count++;
-            if (delete_task)
+            if (deleteTasks)
             {
                 continue;
             }
-            task = changed_task;
+            setTaskDone(task, true);
         }
-        writeTask(temp_file, task);
+        writeTask(output, task);
     }
-    file.close();
-    temp_file.close();
-    if (!temp_file)
+    for (bool wasFound : found)
     {
-        throw runtime_error("Ошибка записи временного файла");
+        if (!wasFound)
+        {
+            throw runtime_error("Некоторые выбранные задачи не найдены");
+        }
     }
-    if (changed_count != 1)
-    {
-        throw runtime_error("Ошибка ID задачи в файле");
-    }
-    filesystem::rename(temp_name, file_name);
+    finishTaskOutput(file, tempFile);
 }
 
-void editTask(const string &file_name, int owner_id)
+void renameCategory(const QString &fileName, int ownerId, const string &oldName, const string &newName)
 {
-    int task_id = readNumber("Введите ID задачи: ");
-    ifstream file(file_name, ios::binary);
-    checkFile(file);
+    if (newName.size() > maxCategoryLength)
+    {
+        throw runtime_error("Слишком длинное название категории");
+    }
+    if (!validText(newName, maxCategoryLength))
+    {
+        throw runtime_error("Введите новое название категории");
+    }
+
+    QFile file(fileName);
+    openTaskFile(file);
+    QSaveFile tempFile(fileName);
+    openTaskOutput(tempFile);
+    QDataStream input(&file), output(&tempFile);
+    input.setVersion(QDataStream::Qt_6_0);
+    output.setVersion(QDataStream::Qt_6_0);
+
+    bool found = false;
     Task task;
-    if (!findTask(file, task_id, owner_id, task))
+    while (readTask(input, task))
     {
-        return;
+        if (task.ownerId == ownerId && task.category == oldName)
+        {
+            task.category = newName;
+            found = true;
+        }
+        writeTask(output, task);
     }
-    file.close();
-    task.print();
-    task.input();
-    if (readNumber("Сохранить изменения? 1 - да, 0 - нет: ") != 1)
+    if (!found)
     {
-        cout << "Редактирование отменено\n";
-        return;
+        throw runtime_error("Категория не найдена");
     }
-    saveChanges(file_name, owner_id, task, false);
-    cout << "Задача изменена\n";
+    finishTaskOutput(file, tempFile);
 }
 
-void changeTaskStatus(const string &file_name, int owner_id)
+QStringList getCategories(const QString &fileName, int ownerId)
 {
-    int task_id = readNumber("Введите ID задачи: ");
-    ifstream file(file_name, ios::binary);
-    checkFile(file);
-    Task task;
-    if (!findTask(file, task_id, owner_id, task))
+    QFile file(fileName);
+    QStringList names;
+    if (!openTaskFile(file, true))
     {
-        return;
+        return names;
     }
-    file.close();
-    task.print();
-    int status = readNumber("0 - не выполнена, 1 - выполнена: ");
-    if (status != 0 && status != 1)
-    {
-        throw runtime_error("Некорректный статус");
-    }
-    task.done = status;
-    saveChanges(file_name, owner_id, task, false);
-    cout << "Статус изменен\n";
-}
+    QDataStream input(&file);
+    input.setVersion(QDataStream::Qt_6_0);
 
-void deleteTask(const string &file_name, int owner_id)
-{
-    int task_id = readNumber("Введите ID задачи: ");
-    ifstream file(file_name, ios::binary);
-    checkFile(file);
     Task task;
-    if (!findTask(file, task_id, owner_id, task))
+    while (readTask(input, task))
     {
-        return;
+        if (task.ownerId == ownerId)
+        {
+            QString name = QString::fromStdString(task.category);
+            if (!names.contains(name))
+            {
+                names.append(name);
+            }
+        }
     }
-    file.close();
-    task.print();
-    int answer = readNumber("Удалить задачу? 1 - да, 0 - нет: ");
-    if (answer != 1)
-    {
-        cout << "Удаление отменено\n";
-        return;
-    }
-    saveChanges(file_name, owner_id, task, true);
-    cout << "Задача удалена\n";
+    names.sort();
+    return names;
 }

@@ -1,16 +1,26 @@
 #pragma once
+#include <QDateTime>
+#include <QString>
+#include <map>
 #include <string>
 #include <vector>
 
 class Task;
 
-extern const std::string COMPLETED_FILE;
+enum TaskFilter { AllTasks, ByCategory, ByTag, ByPriority, ByStatus, Today, Upcoming, Overdue };
 
-bool buildCompletedFile(const std::string &file_name, int owner_id);
-void countTasks(const std::string &file_name, int owner_id, int &total, int &done_count);
-void sortTasks(std::vector<Task> &tasks, int field, int direction);
-void saveCompletedTasks(const std::string &file_name, int owner_id);
-void printCompletedTasks(int owner_id);
-void printStatistics(const std::string &file_name, int owner_id);
-void printSortedTasks(const std::string &file_name, int owner_id);
-void printFilteredTasks(const std::string &file_name, int owner_id);
+struct TaskStatistics
+{
+    int total = 0;
+    int done = 0;
+    int overdue = 0;
+    int today = 0;
+    int upcoming = 0;
+    std::map<std::string, int> categories;
+    int priorities[3] = {};
+};
+
+bool buildCompletedFile(const QString &fileName, const QString &completedFile, int ownerId);
+TaskStatistics countTasks(const QString &fileName, int ownerId);
+void sortTasks(std::vector<Task> &tasks, int field, bool ascending);
+bool matchesFilter(const Task &task, int field, const QString &text, int value, const QDateTime &now);

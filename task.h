@@ -1,34 +1,43 @@
 #pragma once
-#include <iosfwd>
+#include <QString>
+#include <QStringList>
 #include <string>
+#include <vector>
+
+class QFile;
+class QDataStream;
 
 class Task
 {
 public:
-    int id;
-    int owner_id;
-    char title[64];
-    char category[32];
-    int priority;
-    int day, month, year;
-    unsigned char done; // 0 - не выполнена, 1 - выполнена
-
-    void input();
-    void print() const;
+    int id = 0;
+    int ownerId = 0;
+    std::string title;
+    std::string description;
+    std::string category;
+    int priority = 1;
+    int day = 0;
+    int month = 0;
+    int year = 0;
+    int hour = 0;
+    int minute = 0;
+    bool done = false;
+    int repeatType = 0; // 0 — нет, 1 — день, 2 — неделя, 3 — месяц, 4 — год.
+    std::vector<std::string> tags;
 };
 
-void checkFile(std::istream &file);
-bool readTask(std::istream &file, Task &task);
-bool findTask(std::istream &file, int task_id, int owner_id, Task &task);
-void writeTask(std::ostream &file, const Task &task);
-int getDaysInMonth(int month, int year);
-void saveNewTask(const std::string &file_name, int owner_id, Task &new_task);
-void saveChanges(const std::string &file_name, int owner_id, Task &changed_task, bool delete_task);
-
-int readNumber(const char *message);
-void addTask(const std::string &file_name, int owner_id);
-void printAllTasks(const std::string &file_name, int owner_id);
-void deleteTask(const std::string &file_name, int owner_id);
-void editTask(const std::string &file_name, int owner_id);
-void changeTaskStatus(const std::string &file_name, int owner_id);
-void searchTask(const std::string &file_name, int owner_id);
+bool openTaskFile(QFile &file, bool missingOk = false);
+std::string readText(QDataStream &input, unsigned int maxLength);
+void writeText(QDataStream &output, const std::string &text);
+bool validText(const std::string &text, unsigned int maxLength);
+bool readTask(QDataStream &input, Task &task);
+void writeTask(QDataStream &output, const Task &task);
+bool findTask(const QString &fileName, int taskId, int ownerId, Task &task);
+bool matchesTitle(const Task &task, const QString &title);
+void saveNewTask(const QString &fileName, int ownerId, Task &newTask);
+void saveChanges(const QString &fileName, int ownerId, const Task &changedTask);
+void changeTasks(const QString &fileName, int ownerId, const std::vector<int> &ids, bool deleteTasks);
+void renameCategory(const QString &fileName, int ownerId, const std::string &oldName, const std::string &newName);
+QStringList getCategories(const QString &fileName, int ownerId);
+void validateTask(const Task &task);
+void setTaskDone(Task &task, bool done);

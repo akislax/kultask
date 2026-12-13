@@ -1,21 +1,28 @@
 #pragma once
 #include "task.h"
+#include <QButtonGroup>
+#include <QCalendarWidget>
 #include <QComboBox>
+#include <QDateEdit>
 #include <QDialog>
 #include <QLabel>
 #include <QLineEdit>
+#include <QPlainTextEdit>
 #include <QTableWidget>
-#include <QVBoxLayout>
-#include <string>
+#include <QTabWidget>
+#include <QTimeEdit>
 
 class TaskForm : public QDialog
 {
-    Task& task;
-    QLineEdit title, category, date;
-    QComboBox priority, status;
+    Task &task;
+    QLineEdit title, tags;
+    QPlainTextEdit description;
+    QComboBox category, priority, status, repeat;
+    QDateEdit date;
+    QTimeEdit time;
 
 public:
-    TaskForm(QWidget* parent, Task& current_task);
+    TaskForm(QWidget *parent, Task &currentTask, const QStringList &categories);
 
 private:
     void saveTask();
@@ -23,54 +30,60 @@ private:
 
 class TasksWindow : public QDialog
 {
-    const std::string file_name = "tasks.dat";
-    int owner_id;
-    QTableWidget table;
-    QLabel message;
-    QLineEdit search_input, category_input;
-    QComboBox sort_field, sort_direction, filter_field, filter_value;
-    int search_id = 0;
-    int sort_by = 0;
-    int sort_order = 1;
-    int filter_by = 0;
-    int filter_number = 0;
-    QString filter_category;
+    enum Action { Add, Edit, Copy, ChangeStatus, CompleteSelected, Remove };
+    enum Tab { TasksTab, CalendarTab, CompletedTab, StatisticsTab, AccountTab };
+
+    QString fileName, completedFile, usersFile;
+    int ownerId;
+    QString loginName;
+
+    QTabWidget tabs;
+    QTableWidget table, calendarTable, completedTable;
+    QLabel message, calendarMessage, completedMessage, statistics, accountLogin;
+    QComboBox searchField, sortField, sortDirection, filterField, filterValue;
+    QLineEdit searchInput;
+    QCalendarWidget calendar;
+    QButtonGroup actions;
 
 public:
-    TasksWindow(int user_id);
+    TasksWindow(const QString &dataDir, const QString &login, int userId);
 
 private:
-    void addViewControls(QVBoxLayout* layout);
-    void searchById();
-    void applySort();
-    void chooseFilter(int field);
-    void applyFilter();
+    void addTasksTab();
+    void addCalendarTab();
+    void addCompletedTab();
+    void addStatisticsTab();
+    void addAccountTab();
+    void changeTab(int tab);
     void resetView();
+    void chooseFilter(int field);
     void refreshTable(QString result);
+    void changeTask(int action);
+    void renameTaskCategory();
+    void showFileTasks(bool calendarView, const QString &result = "");
+    void showCalendar();
+    void showCompleted(const QString &result);
     void saveCompleted();
-    void showCompleted();
     void showStatistics();
-
-    bool selectedTask(Task& task);
-    void addTask();
-    void editTask();
-    void deleteTask();
-    void changeStatus();
+    void editLogin();
+    void editPassword();
 };
 
 class LoginForm : public QDialog
 {
+    const QString usersFile;
     bool registration;
     QLineEdit login, password;
 
 public:
-    int owner_id = 0;
+    int ownerId = 0;
+    QString loginName;
 
-    LoginForm(QWidget* parent, bool register_user);
+    LoginForm(QWidget *parent, bool isRegistration, const QString &fileName);
 
 private:
     void submitForm();
     void openRegistration();
 };
 
-void showLogin();
+void showLogin(const QString &dataDir);

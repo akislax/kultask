@@ -1,236 +1,151 @@
 #include "reports.h"
+#include "calendar.h"
 #include "task.h"
-#include <filesystem>
-#include <fstream>
-#include <iostream>
-#include <stdexcept>
+#include <QDataStream>
+#include <QFile>
+#include <QSaveFile>
 #include <algorithm>
-#include <vector>
+#include <stdexcept>
 
 using namespace std;
 
-const string COMPLETED_FILE = "completed.dat";
-
-static ifstream openReportTasks(const string &file_name)
+bool buildCompletedFile(const QString &fileName, const QString &completedFile, int ownerId)
 {
-    ifstream input(file_name, ios::binary);
-    if (input || filesystem::exists(file_name))
-    {
-        checkFile(input);
-    }
-    return input;
-}
+    QFile file(fileName);
+    openTaskFile(file);
 
-bool buildCompletedFile(const string &file_name, int owner_id)
-{
-    ifstream input = openReportTasks(file_name);
-
-    string temp_name = COMPLETED_FILE + ".tmp";
-    ofstream output(temp_name, ios::binary);
-    if (!output)
-    {
-        throw runtime_error("Не удалось создать временный файл");
-    }
-
-    bool found = false;
+    // Сначала проверяем прежнюю выгрузку, чтобы не затереть файл другого формата.
+    QFile previous(completedFile);
     Task task;
-    while (input && readTask(input, task))
+    if (openTaskFile(previous, true))
     {
-        if (task.owner_id == owner_id && task.done == 1)
+        QDataStream input(&previous);
+        input.setVersion(QDataStream::Qt_6_0);
+        while (readTask(input, task))
+        {
+        }
+        previous.close();
+    }
+
+    QSaveFile tempFile(completedFile);
+    if (!tempFile.open(QIODevice::WriteOnly))
+    {
+        throw runtime_error("Не удалось сохранить выполненные задачи");
+    }
+
+    QDataStream input(&file), output(&tempFile);
+    input.setVersion(QDataStream::Qt_6_0);
+    output.setVersion(QDataStream::Qt_6_0);
+    bool found = false;
+    while (readTask(input, task))
+    {
+        if (task.ownerId == ownerId && task.done)
         {
             writeTask(output, task);
             found = true;
         }
     }
-
-    output.close();
-    if (!output)
+    if (!tempFile.commit())
     {
         throw runtime_error("Не удалось сохранить выполненные задачи");
     }
-
-    filesystem::rename(temp_name, COMPLETED_FILE);
     return found;
 }
 
-void saveCompletedTasks(const string &file_name, int owner_id)
+TaskStatistics countTasks(const QString &fileName, int ownerId)
 {
-    if (buildCompletedFile(file_name, owner_id))
-    {
-        cout << "Второй файл сформирован\n";
-    }
-    else
-    {
-        cout << "Выполненных задач нет. Создан пустой файл\n";
-    }
-}
+    QFile file(fileName);
+    openTaskFile(file);
+    QDataStream input(&file);
+    input.setVersion(QDataStream::Qt_6_0);
 
-void printCompletedTasks(int owner_id)
-{
-    printAllTasks(COMPLETED_FILE, owner_id);
-}
-
-void countTasks(const string &file_name, int owner_id, int &total, int &done_count)
-{
-    ifstream input = openReportTasks(file_name);
-
-    total = 0;
-    done_count = 0;
+    TaskStatistics stats;
+    QDateTime now = QDateTime::currentDateTime();
     Task task;
-    while (input && readTask(input, task))
+    while (readTask(input, task))
     {
-        if (task.owner_id == owner_id)
+        if (task.ownerId != ownerId)
         {
-            total++;
-            if (task.done == 1)
-            {
-                done_count++;
-            }
+            continue;
+        }
+        stats.total++;
+        stats.categories[task.category]++;
+        stats.priorities[task.priority - 1]++;
+        if (task.done)
+        {
+            stats.done++;
+            continue;
+        }
+        if (isToday(task, now))
+        {
+            stats.today++;
+        }
+        if (isUpcoming(task, now))
+        {
+            stats.upcoming++;
+        }
+        if (isOverdue(task, now))
+        {
+            stats.overdue++;
         }
     }
-
+    return stats;
 }
 
-void printStatistics(const string &file_name, int owner_id)
+void sortTasks(vector<Task> &tasks, int field, bool ascending)
 {
-    int total, done_count;
-    countTasks(file_name, owner_id, total, done_count);
-    cout << "Всего задач: " << total << '\n';
-    cout << "Выполнено: " << done_count << '\n';
-    cout << "Не выполнено: " << total - done_count << '\n';
-
-    if (total == 0)
-    {
-        cout << "Нет данных для расчёта процента\n";
-    }
-    else
-    {
-        cout << "Процент выполнения: " << done_count * 100.0 / total << "%\n";
-    }
-}
-
-void printSortedTasks(const string &file_name, int owner_id)
-{
-    int field = readNumber("Сортировка (1 - приоритет, 2 - дата): ");
     if (field != 1 && field != 2)
     {
-        cout << "Некорректное поле сортировки\n";
         return;
     }
-
-    int direction = readNumber("Порядок (1 - по возрастанию, 2 - по убыванию): ");
-    if (direction != 1 && direction != 2)
+    stable_sort(tasks.begin(), tasks.end(), [field, ascending](const Task &left, const Task &right)
     {
-        cout << "Некорректный порядок сортировки\n";
-        return;
-    }
-
-    ifstream input = openReportTasks(file_name);
-    vector<Task> tasks;
-    Task task;
-    while (input && readTask(input, task))
-    {
-        if (task.owner_id == owner_id)
+        const Task &first = ascending ? left : right;
+        const Task &second = ascending ? right : left;
+        if (field == 1)
         {
-            tasks.push_back(task);
+            return first.priority < second.priority;
         }
-    }
-
-    if (tasks.empty())
-    {
-        cout << "Список задач пуст\n";
-        return;
-    }
-
-    sortTasks(tasks, field, direction);
-    for (const Task &sorted_task : tasks)
-    {
-        sorted_task.print();
-    }
-}
-
-void sortTasks(vector<Task> &tasks, int field, int direction)
-{
-    stable_sort(tasks.begin(), tasks.end(), [field, direction](const Task &left, const Task &right)
-    {
-        long long left_value = left.priority;
-        long long right_value = right.priority;
-        if (field == 2)
-        {
-            // Число в виде ГГГГММДД сравнивается по году, месяцу и дню.
-            left_value = left.year * 10000LL + left.month * 100 + left.day;
-            right_value = right.year * 10000LL + right.month * 100 + right.day;
-        }
-
-        if (direction == 1)
-        {
-            return left_value < right_value;
-        }
-        return left_value > right_value;
+        return taskDeadline(first) < taskDeadline(second);
     });
-
 }
 
-void printFilteredTasks(const string &file_name, int owner_id)
+bool matchesFilter(const Task &task, int field, const QString &text, int value, const QDateTime &now)
 {
-    int field = readNumber("Фильтр (1 - категория, 2 - приоритет, 3 - статус): ");
-    string category;
-    int value = 0;
-
-    if (field == 1)
+    if (field == ByCategory)
     {
-        cout << "Введите категорию: ";
-        if (!getline(cin, category))
+        return task.category == text.toStdString();
+    }
+    if (field == ByTag)
+    {
+        for (const string &tag : task.tags)
         {
-            return;
+            if (QString::fromStdString(tag).compare(text, Qt::CaseInsensitive) == 0)
+            {
+                return true;
+            }
         }
-        if (category.find_first_not_of(" \t") == string::npos)
-        {
-            cout << "Категория не может быть пустой\n";
-            return;
-        }
+        return false;
     }
-    else if (field == 2)
+    if (field == ByPriority)
     {
-        value = readNumber("Приоритет (1 - низкий, 2 - средний, 3 - высокий): ");
-        if (value < 1 || value > 3)
-        {
-            cout << "Некорректный приоритет\n";
-            return;
-        }
+        return task.priority == value + 1;
     }
-    else if (field == 3)
+    if (field == ByStatus)
     {
-        value = readNumber("Статус (0 - не выполнена, 1 - выполнена): ");
-        if (value != 0 && value != 1)
-        {
-            cout << "Некорректный статус\n";
-            return;
-        }
+        return task.done == (value == 1);
     }
-    else
+    if (field == Today)
     {
-        cout << "Некорректный фильтр\n";
-        return;
+        return isToday(task, now);
     }
-
-    ifstream input = openReportTasks(file_name);
-    bool found = false;
-    Task task;
-    while (input && readTask(input, task))
+    if (field == Upcoming)
     {
-        if (task.owner_id == owner_id &&
-            ((field == 1 && category == task.category) ||
-             (field == 2 && value == task.priority) ||
-             (field == 3 && value == task.done)))
-        {
-            task.print();
-            found = true;
-        }
+        return isUpcoming(task, now);
     }
-
-    if (!found)
+    if (field == Overdue)
     {
-        cout << "Задачи не найдены\n";
+        return isOverdue(task, now);
     }
+    return true;
 }

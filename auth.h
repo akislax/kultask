@@ -1,16 +1,16 @@
 #pragma once
+#include <QString>
 #include <string>
 
 class User
 {
 public:
-    int id;
+    int id = 0;
     std::string login;
-    std::string password_hash;
-    std::string salt;
+    std::string passwordHash;
 };
 
-bool loginExists(const std::string &login);
-void registerUser(const std::string &login, const std::string &password);
-int loginUser(const std::string &login, const std::string &password);
-std::string readPassword();
+void registerUser(const QString &fileName, const std::string &login, const std::string &password);
+int loginUser(const QString &fileName, const std::string &login, const std::string &password);
+void changeLogin(const QString &fileName, int userId, const std::string &newLogin);
+void changePassword(const QString &fileName, int userId, const std::string &password, const std::string &newPassword);
