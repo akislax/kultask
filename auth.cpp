@@ -29,17 +29,13 @@ static bool openUsers(QFile &file, bool missingOk = false)
 
 static void checkLogin(const string &login)
 {
-    if (QString::fromStdString(login).trimmed().isEmpty())
-    {
-        throw runtime_error("Введите логин");
-    }
     if (login.size() > maxLoginLength)
     {
         throw runtime_error("Слишком длинный логин");
     }
     if (!validText(login, maxLoginLength))
     {
-        throw runtime_error("Некорректный логин");
+        throw runtime_error("Введите логин");
     }
 }
 

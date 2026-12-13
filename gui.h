@@ -57,14 +57,14 @@ private:
     void changeTab(int tab);
     void resetView();
     void chooseFilter(int field);
-    void refreshTable(QString result);
+    void obnovitTablicu(QString result);
     void changeTask(int action);
     void renameTaskCategory();
     void showFileTasks(bool calendarView, const QString &result = "");
     void showCalendar();
     void showCompleted(const QString &result);
     void saveCompleted();
-    void showStatistics();
+    void pokazatStatistiku();
     void editLogin();
     void editPassword();
 };

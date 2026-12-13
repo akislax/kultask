@@ -47,7 +47,7 @@ static void addTaskRow(QTableWidget &table, const Task &task)
 
     QStringList cells;
     cells << QString::number(task.id) << QString::fromStdString(task.title) << QString::fromStdString(task.category);
-    cells << priorities[task.priority - 1] << taskDeadline(task).toString("dd.MM.yyyy HH:mm") << statuses[task.done];
+    cells << priorities[task.priority - 1] << srokZadachi(task).toString("dd.MM.yyyy HH:mm") << statuses[task.done];
     cells << repeats[task.repeatType] << tags.join(", ") << QString::fromStdString(task.description);
     int row = table.rowCount();
     table.insertRow(row);
@@ -66,6 +66,8 @@ TaskForm::TaskForm(QWidget *parent, Task &currentTask, const QStringList &catego
     description.setFixedHeight(90);
 
     category.setEditable(true);
+    category.setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    category.setMinimumContentsLength(22);
     category.addItems(categories);
     category.setCurrentText(QString::fromStdString(task.category));
     priority.addItems(priorities);
@@ -137,7 +139,7 @@ void TaskForm::saveTask()
             }
         }
 
-        validateTask(updated);
+        proveritZadachu(updated);
         setTaskDone(updated, status.currentIndex() == 1);
         task = updated;
         accept();
@@ -156,13 +158,15 @@ TasksWindow::TasksWindow(const QString &dataDir, const QString &login, int userI
     completedFile = dir.filePath("completed.dat");
     usersFile = dir.filePath("users.dat");
     setWindowTitle("Kultask — Мои задачи");
-    resize(1100, 680);
+    resize(1000, 620);
     message.setTextFormat(Qt::PlainText);
+    message.setWordWrap(true);
     calendarMessage.setTextFormat(Qt::PlainText);
     completedMessage.setTextFormat(Qt::PlainText);
     statistics.setTextFormat(Qt::PlainText);
     statistics.setAlignment(Qt::AlignTop | Qt::AlignLeft);
     accountLogin.setTextFormat(Qt::PlainText);
+    accountLogin.setWordWrap(true);
     statistics.setTextInteractionFlags(Qt::TextSelectableByMouse);
 
     setupTable(table);
@@ -189,7 +193,7 @@ TasksWindow::TasksWindow(const QString &dataDir, const QString &login, int userI
     connect(logout, &QPushButton::clicked, this, &QDialog::accept);
     connect(exit, &QPushButton::clicked, this, &QDialog::reject);
     connect(&tabs, &QTabWidget::currentChanged, this, &TasksWindow::changeTab);
-    refreshTable("");
+    obnovitTablicu("");
 }
 
 void TasksWindow::addTasksTab()
@@ -227,22 +231,31 @@ void TasksWindow::addTasksTab()
     // Кнопки идут в том же порядке, что и действия в Action.
     QStringList names = {"Добавить", "Изменить", "Копировать", "Изменить статус", "Выполнить выбранные", "Удалить выбранные"};
     QHBoxLayout *buttons = new QHBoxLayout;
+    QHBoxLayout *moreButtons = new QHBoxLayout;
     int action = 0;
     for (const QString &name : names)
     {
         QPushButton *button = new QPushButton(name);
-        buttons->addWidget(button);
+        if (action < CompleteSelected)
+        {
+            buttons->addWidget(button);
+        }
+        else
+        {
+            moreButtons->addWidget(button);
+        }
         actions.addButton(button, action);
         action++;
     }
     QPushButton *rename = new QPushButton("Переименовать категорию");
-    buttons->addWidget(rename);
+    moreButtons->addWidget(rename);
     layout->addLayout(buttons);
+    layout->addLayout(moreButtons);
 
     connect(&actions, &QButtonGroup::idClicked, this, &TasksWindow::changeTask);
     connect(rename, &QPushButton::clicked, this, &TasksWindow::renameTaskCategory);
-    connect(apply, &QPushButton::clicked, this, [this] { refreshTable(""); });
-    connect(&searchInput, &QLineEdit::returnPressed, this, [this] { refreshTable(""); });
+    connect(apply, &QPushButton::clicked, this, [this] { obnovitTablicu(""); });
+    connect(&searchInput, &QLineEdit::returnPressed, this, [this] { obnovitTablicu(""); });
     connect(&filterField, &QComboBox::currentIndexChanged, this, &TasksWindow::chooseFilter);
     connect(reset, &QPushButton::clicked, this, &TasksWindow::resetView);
     tabs.addTab(page, "Задачи");
@@ -337,7 +350,7 @@ void TasksWindow::changeTab(int tab)
     }
     else if (tab == StatisticsTab)
     {
-        showStatistics();
+        pokazatStatistiku();
     }
 }
 
@@ -347,10 +360,10 @@ void TasksWindow::resetView()
     filterField.setCurrentIndex(AllTasks);
     sortField.setCurrentIndex(0);
     sortDirection.setCurrentIndex(0);
-    refreshTable("");
+    obnovitTablicu("");
 }
 
-void TasksWindow::refreshTable(QString result)
+void TasksWindow::obnovitTablicu(QString result)
 {
     table.setRowCount(0);
     try
@@ -372,7 +385,7 @@ void TasksWindow::refreshTable(QString result)
                 throw runtime_error("Введите положительный ID задачи");
             }
             bool found = findTask(fileName, taskId, ownerId, task);
-            if (found && matchesFilter(task, filter, filterText, value, now))
+            if (found && proverkaFiltra(task, filter, filterText, value, now))
             {
                 addTaskRow(table, task);
             }
@@ -390,11 +403,11 @@ void TasksWindow::refreshTable(QString result)
                 {
                     continue;
                 }
-                if (!query.isEmpty() && !matchesTitle(task, query))
+                if (!query.isEmpty() && !podhoditNazvanie(task, query))
                 {
                     continue;
                 }
-                if (!matchesFilter(task, filter, filterText, value, now))
+                if (!proverkaFiltra(task, filter, filterText, value, now))
                 {
                     continue;
                 }
@@ -477,13 +490,13 @@ void TasksWindow::changeTask(int action)
                 return;
             }
             changeTasks(fileName, ownerId, ids, true);
-            refreshTable(ids.size() == 1 ? "Задача удалена" : "Задачи удалены");
+            obnovitTablicu(ids.size() == 1 ? "Задача удалена" : "Задачи удалены");
             return;
         }
         if (action == CompleteSelected)
         {
             changeTasks(fileName, ownerId, ids, false);
-            refreshTable("Выбранные задачи обработаны");
+            obnovitTablicu("Выбранные задачи обработаны");
             return;
         }
 
@@ -497,7 +510,8 @@ void TasksWindow::changeTask(int action)
             }
             if (!findTask(fileName, ids.front(), ownerId, task))
             {
-                refreshTable("Задача не найдена");
+                obnovitTablicu("");
+                message.setText("Задача не найдена");
                 return;
             }
         }
@@ -515,7 +529,7 @@ void TasksWindow::changeTask(int action)
         if (action == Add || action == Copy)
         {
             saveNewTask(fileName, ownerId, task);
-            refreshTable(action == Add ? "Задача добавлена" : "Создана копия задачи");
+            obnovitTablicu(action == Add ? "Задача добавлена" : "Создана копия задачи");
             return;
         }
         if (action == ChangeStatus)
@@ -523,7 +537,7 @@ void TasksWindow::changeTask(int action)
             setTaskDone(task, !task.done);
         }
         saveChanges(fileName, ownerId, task);
-        refreshTable(action == Edit ? "Задача изменена" : "Состояние задачи обновлено");
+        obnovitTablicu(action == Edit ? "Задача изменена" : "Состояние задачи обновлено");
     }
     catch (const exception &error)
     {
@@ -545,6 +559,8 @@ void TasksWindow::renameTaskCategory()
         QDialog dialog(this);
         dialog.setWindowTitle("Переименовать категорию");
         QComboBox oldName;
+        oldName.setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+        oldName.setMinimumContentsLength(22);
         oldName.addItems(categories);
         QLineEdit newName;
         QPushButton *save = new QPushButton("Сохранить");
@@ -563,7 +579,7 @@ void TasksWindow::renameTaskCategory()
                 string from = oldName.currentText().toStdString();
                 string to = newName.text().trimmed().toStdString();
                 renameCategory(fileName, ownerId, from, to);
-                refreshTable("Категория переименована");
+                obnovitTablicu("Категория переименована");
                 return;
             }
             catch (const exception &error)
@@ -643,7 +659,7 @@ void TasksWindow::saveCompleted()
 {
     try
     {
-        bool found = buildCompletedFile(fileName, completedFile, ownerId);
+        bool found = sozdatOtchet(fileName, completedFile, ownerId);
         if (found)
         {
             showCompleted("Второй файл сформирован");
@@ -659,11 +675,11 @@ void TasksWindow::saveCompleted()
     }
 }
 
-void TasksWindow::showStatistics()
+void TasksWindow::pokazatStatistiku()
 {
     try
     {
-        TaskStatistics stats = countTasks(fileName, ownerId);
+        TaskStatistics stats = poschitatZadachi(fileName, ownerId);
         QString text = "Всего задач: " + QString::number(stats.total) + "\n";
         text += "Выполнено: " + QString::number(stats.done) + "\n";
         text += "Не выполнено: " + QString::number(stats.total - stats.done) + "\n";

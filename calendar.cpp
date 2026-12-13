@@ -1,5 +1,6 @@
 #include "calendar.h"
 #include "task.h"
+#include <QTimeZone>
 #include <stdexcept>
 
 QDate taskDate(const Task &task)
@@ -7,23 +8,23 @@ QDate taskDate(const Task &task)
     return QDate(task.year, task.month, task.day);
 }
 
-QDateTime taskDeadline(const Task &task)
+QDateTime srokZadachi(const Task &task)
 {
     // Дату и время сравниваем как введённые, без перевода часового пояса.
-    return QDateTime(taskDate(task), QTime(task.hour, task.minute), Qt::UTC);
+    return QDateTime(taskDate(task), QTime(task.hour, task.minute), QTimeZone::utc());
 }
 
-bool isToday(const Task &task, const QDateTime &now)
+bool naSegodnya(const Task &task, const QDateTime &now)
 {
     return !task.done && taskDate(task) == now.date();
 }
 
-bool isUpcoming(const Task &task, const QDateTime &now)
+bool predstoyashaya(const Task &task, const QDateTime &now)
 {
     return !task.done && taskDate(task) > now.date();
 }
 
-bool isOverdue(const Task &task, const QDateTime &now)
+bool prosrochena(const Task &task, const QDateTime &now)
 {
     if (task.done)
     {
@@ -31,16 +32,22 @@ bool isOverdue(const Task &task, const QDateTime &now)
     }
 
     QDate date = taskDate(task);
-    if (date == now.date())
+    QDate today = now.date();
+    if (date < today)
     {
-        QTime deadline(task.hour, task.minute);
-        QTime currentMinute(now.time().hour(), now.time().minute());
-        return deadline < currentMinute;
+        return true;
     }
-    return date < now.date();
+    if (date > today)
+    {
+        return false;
+    }
+
+    QTime deadline(task.hour, task.minute);
+    QTime currentMinute(now.time().hour(), now.time().minute());
+    return deadline < currentMinute;
 }
 
-void moveTaskDate(Task &task)
+void perenosDaty(Task &task)
 {
     QDate date = taskDate(task);
     if (task.repeatType == 1)

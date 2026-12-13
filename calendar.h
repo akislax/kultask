@@ -4,8 +4,8 @@
 class Task;
 
 QDate taskDate(const Task &task);
-QDateTime taskDeadline(const Task &task);
-bool isToday(const Task &task, const QDateTime &now);
-bool isUpcoming(const Task &task, const QDateTime &now);
-bool isOverdue(const Task &task, const QDateTime &now);
-void moveTaskDate(Task &task);
+QDateTime srokZadachi(const Task &task);
+bool naSegodnya(const Task &task, const QDateTime &now);
+bool predstoyashaya(const Task &task, const QDateTime &now);
+bool prosrochena(const Task &task, const QDateTime &now);
+void perenosDaty(Task &task);

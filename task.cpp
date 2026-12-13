@@ -5,13 +5,14 @@
 #include <QFileInfo>
 #include <QSaveFile>
 #include <climits>
+#include <set>
 #include <stdexcept>
 
 using namespace std;
 
 const unsigned int taskFormat = 0x4B545301; // Отметка формата уже записанных задач.
-const unsigned int maxTitleLength = 63;
-const unsigned int maxCategoryLength = 31;
+const unsigned int maxTitleLength = 512;
+const unsigned int maxCategoryLength = 256;
 const unsigned int maxDescriptionLength = 4096;
 const unsigned int maxTagLength = 128;
 const unsigned int maxTags = 32;
@@ -77,7 +78,7 @@ void writeText(QDataStream &output, const string &text)
     }
 }
 
-void validateTask(const Task &task)
+void proveritZadachu(const Task &task)
 {
     if (task.title.size() > maxTitleLength)
     {
@@ -164,7 +165,7 @@ bool readTask(QDataStream &input, Task &task)
     {
         task.tags.push_back(readText(input, maxTagLength));
     }
-    validateTask(task);
+    proveritZadachu(task);
     return true;
 }
 
@@ -227,7 +228,7 @@ bool findTask(const QString &fileName, int taskId, int ownerId, Task &task)
     return false;
 }
 
-bool matchesTitle(const Task &task, const QString &title)
+bool podhoditNazvanie(const Task &task, const QString &title)
 {
     return QString::fromStdString(task.title).contains(title, Qt::CaseInsensitive);
 }
@@ -235,7 +236,7 @@ bool matchesTitle(const Task &task, const QString &title)
 // Пока переносим записи во временный файл, находим наибольший ID.
 void saveNewTask(const QString &fileName, int ownerId, Task &newTask)
 {
-    validateTask(newTask);
+    proveritZadachu(newTask);
     if (ownerId <= 0)
     {
         throw runtime_error("Войдите в учётную запись");
@@ -266,15 +267,18 @@ void saveNewTask(const QString &fileName, int ownerId, Task &newTask)
         throw runtime_error("Нельзя создать новую задачу");
     }
 
-    newTask.id = maxId + 1;
-    newTask.ownerId = ownerId;
-    writeTask(output, newTask);
+    Task savedTask = newTask;
+    savedTask.id = maxId + 1;
+    savedTask.ownerId = ownerId;
+    writeTask(output, savedTask);
     finishTaskOutput(file, tempFile);
+    newTask.id = savedTask.id;
+    newTask.ownerId = savedTask.ownerId;
 }
 
 void saveChanges(const QString &fileName, int ownerId, const Task &changedTask)
 {
-    validateTask(changedTask);
+    proveritZadachu(changedTask);
     if (changedTask.ownerId != ownerId)
     {
         throw runtime_error("Задача не найдена");
@@ -310,7 +314,7 @@ void setTaskDone(Task &task, bool done)
 {
     if (done && !task.done && task.repeatType != 0)
     {
-        moveTaskDate(task);
+        perenosDaty(task);
         return;
     }
     task.done = done;
@@ -331,29 +335,18 @@ void changeTasks(const QString &fileName, int ownerId, const vector<int> &ids, b
     input.setVersion(QDataStream::Qt_6_0);
     output.setVersion(QDataStream::Qt_6_0);
 
-    // По одной отметке для каждого выбранного ID, сами записи читаем по одной.
-    vector<bool> found(ids.size(), false);
+    // В контейнерах только ID. Убираем ID из списка, когда находим запись.
+    set<int> selected(ids.begin(), ids.end());
+    set<int> ostalis = selected;
     Task task;
     while (readTask(input, task))
     {
-        bool selected = false;
-        if (task.ownerId == ownerId)
+        if (task.ownerId == ownerId && selected.count(task.id) > 0)
         {
-            for (size_t i = 0; i < ids.size(); i++)
+            if (ostalis.erase(task.id) == 0)
             {
-                if (ids[i] == task.id)
-                {
-                    if (found[i])
-                    {
-                        throw runtime_error("В файле повторяется задача");
-                    }
-                    found[i] = true;
-                    selected = true;
-                }
+                throw runtime_error("В файле повторяется задача");
             }
-        }
-        if (selected)
-        {
             if (deleteTasks)
             {
                 continue;
@@ -362,12 +355,9 @@ void changeTasks(const QString &fileName, int ownerId, const vector<int> &ids, b
         }
         writeTask(output, task);
     }
-    for (bool wasFound : found)
+    if (!ostalis.empty())
     {
-        if (!wasFound)
-        {
-            throw runtime_error("Некоторые выбранные задачи не найдены");
-        }
+        throw runtime_error("Некоторые выбранные задачи не найдены");
     }
     finishTaskOutput(file, tempFile);
 }
