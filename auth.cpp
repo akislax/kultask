@@ -146,11 +146,11 @@ int loginUser(const QString &fileName, const string &login, const string &passwo
         {
             continue;
         }
-        if (verifyPassword(password, user.passwordHash))
+        if (!verifyPassword(password, user.passwordHash))
         {
-            return user.id;
+            break;
         }
-        return 0;
+        return user.id;
     }
     return 0;
 }
@@ -239,4 +239,100 @@ void changePassword(const QString &fileName, int userId, const string &password,
     }
     user.passwordHash = hashPassword(newPassword);
     saveUser(fileName, user);
+}
+
+static bool prepareTaskRemoval(QSaveFile &outputFile, int userId)
+{
+    QFile file(outputFile.fileName());
+    if (!openTaskFile(file, true))
+    {
+        return false;
+    }
+    if (!outputFile.open(QIODevice::WriteOnly))
+    {
+        throw runtime_error("Не удалось подготовить файл задач к удалению записей");
+    }
+
+    QDataStream input(&file), output(&outputFile);
+    input.setVersion(QDataStream::Qt_6_0);
+    output.setVersion(QDataStream::Qt_6_0);
+    Task task;
+    while (readTask(input, task))
+    {
+        if (task.ownerId != userId)
+        {
+            writeTask(output, task);
+        }
+    }
+    if (file.error() != QFileDevice::NoError)
+    {
+        throw runtime_error("Не удалось прочитать файл задач");
+    }
+    return true;
+}
+
+void deleteUser(const QString &usersFile, const QString &tasksFile, const QString &completedFile, int userId, const string &password)
+{
+    if (password.empty())
+    {
+        throw runtime_error("Введите текущий пароль");
+    }
+
+    QFile file(usersFile);
+    openUsers(file);
+    QSaveFile tempUsers(usersFile);
+    if (!tempUsers.open(QIODevice::WriteOnly))
+    {
+        throw runtime_error("Не удалось подготовить список пользователей к удалению записи");
+    }
+
+    QDataStream input(&file), output(&tempUsers);
+    input.setVersion(QDataStream::Qt_6_0);
+    output.setVersion(QDataStream::Qt_6_0);
+    bool found = false;
+    User user;
+    while (readUser(input, user))
+    {
+        if (user.id != userId)
+        {
+            writeUser(output, user);
+            continue;
+        }
+        if (found)
+        {
+            throw runtime_error("В файле повторяется учётная запись");
+        }
+        if (!verifyPassword(password, user.passwordHash))
+        {
+            throw runtime_error("Неверный текущий пароль");
+        }
+        found = true;
+    }
+    if (file.error() != QFileDevice::NoError)
+    {
+        throw runtime_error("Не удалось прочитать список пользователей");
+    }
+    if (!found)
+    {
+        throw runtime_error("Учётная запись не найдена");
+    }
+    file.close();
+
+    QSaveFile tempTasks(tasksFile), tempCompleted(completedFile);
+    bool hasTasks = prepareTaskRemoval(tempTasks, userId);
+    bool hasCompleted = prepareTaskRemoval(tempCompleted, userId);
+
+    // Учётная запись остаётся в файле, пока сохраняются изменения в обоих файлах задач.
+    if (hasTasks && !tempTasks.commit())
+    {
+        throw runtime_error("Не удалось сохранить tasks.dat");
+    }
+    if (hasCompleted && !tempCompleted.commit())
+    {
+        throw runtime_error("Не удалось сохранить completed.dat. Часть задач могла быть удалена");
+    }
+    if (!tempUsers.commit())
+    {
+        throw runtime_error("Не удалось сохранить users.dat. Связанные задачи уже удалены");
+    }
 }

@@ -90,15 +90,23 @@ void sortTasks(vector<Task> &tasks, int field, bool ascending)
     {
         stable_sort(tasks.begin(), tasks.end(), [ascending](const Task &a, const Task &b)
         {
-            return ascending ? a.priority < b.priority : b.priority < a.priority;
+            if (ascending)
+            {
+                return a.priority < b.priority;
+            }
+            return a.priority > b.priority;
         });
         return;
     }
     stable_sort(tasks.begin(), tasks.end(), [ascending](const Task &a, const Task &b)
     {
-        QDateTime srokA = srokZadachi(a);
-        QDateTime srokB = srokZadachi(b);
-        return ascending ? srokA < srokB : srokB < srokA;
+        QDateTime deadlineA = srokZadachi(a);
+        QDateTime deadlineB = srokZadachi(b);
+        if (ascending)
+        {
+            return deadlineA < deadlineB;
+        }
+        return deadlineA > deadlineB;
     });
 }
 

@@ -7,6 +7,7 @@
 #include <QDialog>
 #include <QLabel>
 #include <QLineEdit>
+#include <QListWidget>
 #include <QPlainTextEdit>
 #include <QTableWidget>
 #include <QTabWidget>
@@ -40,9 +41,11 @@ class TasksWindow : public QDialog
     QString loginName;
 
     QTabWidget tabs;
-    QTableWidget table, calendarTable, completedTable;
+    QTableWidget table, completedTable;
+    QListWidget calendarList;
     QLabel message, calendarMessage, completedMessage, statistics, accountLogin;
-    QComboBox searchField, sortField, sortDirection, filterField, filterValue;
+    QLabel currentDateLabel, calendarCount, nearestTask;
+    QComboBox sortField, sortDirection, filterField, filterValue;
     QLineEdit searchInput;
     QCalendarWidget calendar;
     QButtonGroup actions;
@@ -60,15 +63,17 @@ private:
     void resetView();
     void chooseFilter(int field);
     void obnovitTablicu(QString result);
+    void updateTaskButtons();
+    void addTask();
     void changeTask(int action);
     void renameTaskCategory();
-    void showFileTasks(bool calendarView, const QString &result = "");
     void showCalendar();
     void showCompleted(const QString &result);
     void saveCompleted();
     void pokazatStatistiku();
     void editLogin();
     void editPassword();
+    void deleteAccount();
 };
 
 class LoginForm : public QDialog

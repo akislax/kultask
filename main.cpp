@@ -2,16 +2,18 @@
 #include "hash.h"
 #include <QApplication>
 #include <QDir>
+#include <QIcon>
 #include <QLocale>
 #include <QLockFile>
 #include <QMessageBox>
-#include <QStandardPaths>
 #include <stdexcept>
 
 int main(int argc, char *argv[])
 {
     QApplication app(argc, argv);
     app.setApplicationName("Kultask");
+    app.setDesktopFileName("kultask");
+    app.setWindowIcon(QIcon("/usr/share/icons/hicolor/256x256/apps/kultask.png"));
     app.setQuitOnLastWindowClosed(false);
     QLocale::setDefault(QLocale(QLocale::Russian, QLocale::Russia));
     applyTheme(app);
@@ -19,20 +21,22 @@ int main(int argc, char *argv[])
     try
     {
         initHash();
-        QString baseDir = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation);
-        QDir dataDir(QDir(baseDir).filePath("kultask"));
-        if (baseDir.isEmpty() || !dataDir.mkpath("."))
+
+        QDir dataDir(QDir::homePath() + "/kultask");
+
+        if (!dataDir.mkpath("."))
         {
-            throw std::runtime_error("Не удалось открыть папку данных Kultask");
+            throw std::runtime_error("Не удалось создать папку данных");
         }
 
-        // Два экземпляра программы могут одновременно перезаписать одни и те же файлы.
         QLockFile lock(dataDir.filePath("kultask.lock"));
         lock.setStaleLockTime(0);
+
         if (!lock.tryLock(0))
         {
             throw std::runtime_error("Kultask уже открыт или папка данных недоступна");
         }
+
         showLogin(dataDir.path());
     }
     catch (const std::exception &error)
@@ -40,5 +44,6 @@ int main(int argc, char *argv[])
         QMessageBox::warning(nullptr, "Kultask", QString::fromUtf8(error.what()));
         return 1;
     }
+
     return 0;
 }

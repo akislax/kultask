@@ -33,13 +33,9 @@ bool prosrochena(const Task &task, const QDateTime &now)
 
     QDate date = taskDate(task);
     QDate today = now.date();
-    if (date < today)
+    if (date != today)
     {
-        return true;
-    }
-    if (date > today)
-    {
-        return false;
+        return date < today;
     }
 
     QTime deadline(task.hour, task.minute);

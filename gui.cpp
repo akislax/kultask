@@ -7,18 +7,17 @@
 #include <QColor>
 #include <QDataStream>
 #include <QDir>
+#include <QEventLoop>
 #include <QFile>
 #include <QFont>
 #include <QFormLayout>
 #include <QFrame>
 #include <QHeaderView>
 #include <QHBoxLayout>
-#include <QIcon>
 #include <QInputDialog>
 #include <QItemSelectionModel>
 #include <QMessageBox>
 #include <QPalette>
-#include <QPixmap>
 #include <QPushButton>
 #include <QScrollArea>
 #include <QTextCharFormat>
@@ -35,6 +34,8 @@ const QStringList repeats = {"Без повторения", "Каждый ден
 const QColor successTint("#263E36");
 const QColor warningTint("#443823");
 const QColor dangerTint("#472E34");
+const QColor upcomingTint("#365475");
+const Qt::WindowFlags mainWindowFlags = Qt::Window | Qt::WindowTitleHint | Qt::WindowSystemMenuHint | Qt::WindowMinimizeButtonHint | Qt::WindowCloseButtonHint;
 
 void applyTheme(QApplication &app)
 {
@@ -44,26 +45,26 @@ void applyTheme(QApplication &app)
     app.setFont(font);
     const QColor textColor("#EEF0F4");
     const QColor mutedText("#A7AFBA");
+    const QColor buttonColor("#2C3037");
     QPalette palette = app.palette();
     palette.setColor(QPalette::Window, QColor("#1C1E22"));
     palette.setColor(QPalette::WindowText, textColor);
     palette.setColor(QPalette::Text, textColor);
     palette.setColor(QPalette::ButtonText, textColor);
-    palette.setColor(QPalette::Button, QColor("#2C3037"));
+    palette.setColor(QPalette::Button, buttonColor);
     palette.setColor(QPalette::Base, QColor("#1E2126"));
     palette.setColor(QPalette::AlternateBase, QColor("#25282E"));
     palette.setColor(QPalette::Mid, QColor("#3D434D"));
-    palette.setColor(QPalette::Highlight, QColor("#365475"));
+    palette.setColor(QPalette::Highlight, upcomingTint);
     palette.setColor(QPalette::HighlightedText, QColor("#F5F8FC"));
     palette.setColor(QPalette::PlaceholderText, mutedText);
-    palette.setColor(QPalette::ToolTipBase, QColor("#2C3037"));
+    palette.setColor(QPalette::ToolTipBase, buttonColor);
     palette.setColor(QPalette::ToolTipText, textColor);
     palette.setColor(QPalette::Link, QColor("#A6C8F6"));
     palette.setColor(QPalette::Disabled, QPalette::WindowText, mutedText);
     palette.setColor(QPalette::Disabled, QPalette::Text, mutedText);
     palette.setColor(QPalette::Disabled, QPalette::ButtonText, mutedText);
     app.setPalette(palette);
-    app.setWindowIcon(QIcon(":/kultask/icon.png"));
 
     app.setStyleSheet(R"(
         QFrame#loginPanel, QLabel#accountLogin {
@@ -73,12 +74,12 @@ void applyTheme(QApplication &app)
         }
         QLabel#accountLogin { padding: 14px; font-weight: bold; }
 
-        QPushButton, QLineEdit, QPlainTextEdit {
+        QPushButton, QLineEdit, QPlainTextEdit, QComboBox {
             border: 1px solid palette(mid);
             border-radius: 6px;
         }
         QPushButton { background: palette(button); padding: 7px 12px; }
-        QPushButton:enabled:hover { background: #383E47; }
+        QPushButton:enabled:hover, QComboBox:enabled:hover { background: #383E47; }
         QPushButton:enabled:pressed { background: #24282F; }
         QPushButton[buttonRole="primary"] {
             background: #A6C8F6;
@@ -95,13 +96,23 @@ void applyTheme(QApplication &app)
         }
         QPushButton[buttonRole="danger"]:hover { background: #51343C; }
         QPushButton[buttonRole="danger"]:pressed { background: #302126; }
-        QPushButton:disabled { background: #25282E; color: #A7AFBA; }
-        QPushButton:focus, QLineEdit:focus, QPlainTextEdit:focus {
+        QPushButton:disabled, QPushButton[buttonRole="danger"]:disabled, QComboBox:disabled {
+            background: #25282E; color: #A7AFBA; border-color: palette(mid);
+        }
+        QPushButton:focus, QLineEdit:focus, QPlainTextEdit:focus, QComboBox:focus {
             border-color: #A6C8F6;
         }
         QPushButton[buttonRole="primary"]:focus { border-color: #F5F8FC; }
         QLineEdit, QPlainTextEdit { background: palette(base); padding: 7px 9px; }
-        QComboBox, QAbstractSpinBox { min-height: 30px; }
+        QAbstractSpinBox { min-height: 30px; }
+        QComboBox {
+            background: palette(button);
+            padding: 7px 25px 7px 12px;
+        }
+        QComboBox::drop-down {
+            border: none;
+            width: 25px;
+        }
         QComboBox QLineEdit, QAbstractSpinBox QLineEdit {
             background: transparent;
             border: none;
@@ -125,7 +136,7 @@ void applyTheme(QApplication &app)
             border-bottom: 2px solid #A6C8F6;
         }
 
-        QTableWidget, QScrollArea#statisticsArea { border: 1px solid palette(mid); }
+        QTableWidget, QListWidget, QScrollArea#statisticsArea { border: 1px solid palette(mid); }
         QTableWidget { gridline-color: #343942; }
         QTableWidget QHeaderView::section, QTableWidget QTableCornerButton::section {
             background: #2C3037;
@@ -154,12 +165,21 @@ static void setupTable(QTableWidget &table)
     table.setSelectionBehavior(QAbstractItemView::SelectRows);
     table.setEditTriggers(QAbstractItemView::NoEditTriggers);
     table.setAlternatingRowColors(true);
-    table.verticalHeader()->setDefaultSectionSize(34);
+    table.setWordWrap(true);
+    table.verticalHeader()->setMinimumSectionSize(34);
+    table.verticalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
     table.horizontalHeader()->setStretchLastSection(true);
     table.setColumnWidth(0, 55);
-    table.setColumnWidth(1, 150);
-    table.setColumnWidth(4, 125);
-    table.setColumnWidth(6, 125);
+    table.setColumnWidth(1, 170);
+    table.setColumnWidth(2, 115);
+    table.setColumnWidth(3, 105);
+    table.setColumnWidth(4, 145);
+    table.setColumnWidth(5, 145);
+    table.setColumnWidth(6, 145);
+    table.setColumnWidth(7, 160);
+    table.setColumnWidth(8, 150);
+    table.setColumnHidden(0, true);
+    table.verticalHeader()->hide();
 }
 
 static void addTaskRow(QTableWidget &table, const Task &task)
@@ -178,7 +198,9 @@ static void addTaskRow(QTableWidget &table, const Task &task)
     table.insertRow(row);
     for (int column = 0; column < table.columnCount(); column++)
     {
-        table.setItem(row, column, new QTableWidgetItem(cells[column]));
+        QTableWidgetItem *item = new QTableWidgetItem(cells[column]);
+        item->setToolTip(cells[column]);
+        table.setItem(row, column, item);
     }
 
     const QColor priorityColors[] = {successTint, warningTint, dangerTint};
@@ -263,11 +285,13 @@ void TaskForm::saveTask()
         updated.description = description.toPlainText().toStdString();
         updated.category = category.currentText().trimmed().toStdString();
         updated.priority = priority.currentIndex() + 1;
-        updated.day = date.date().day();
-        updated.month = date.date().month();
-        updated.year = date.date().year();
-        updated.hour = time.time().hour();
-        updated.minute = time.time().minute();
+        QDate deadlineDate = date.date();
+        QTime deadlineTime = time.time();
+        updated.day = deadlineDate.day();
+        updated.month = deadlineDate.month();
+        updated.year = deadlineDate.year();
+        updated.hour = deadlineTime.hour();
+        updated.minute = deadlineTime.minute();
         updated.repeatType = repeat.currentIndex();
         updated.tags.clear();
 
@@ -294,13 +318,13 @@ void TaskForm::saveTask()
 }
 
 TasksWindow::TasksWindow(const QString &dataDir, const QString &login, int userId)
-    : ownerId(userId), loginName(login)
+    : QDialog(nullptr, mainWindowFlags), ownerId(userId), loginName(login)
 {
     QDir dir(dataDir);
     fileName = dir.filePath("tasks.dat");
     completedFile = dir.filePath("completed.dat");
     usersFile = dir.filePath("users.dat");
-    setWindowTitle("Kultask — Мои задачи");
+    setWindowTitle("Kultask — " + loginName);
     resize(1080, 660);
     message.setTextFormat(Qt::PlainText);
     message.setWordWrap(true);
@@ -314,7 +338,6 @@ TasksWindow::TasksWindow(const QString &dataDir, const QString &login, int userI
 
     setupTable(table);
     table.setSelectionMode(QAbstractItemView::ExtendedSelection);
-    setupTable(calendarTable);
     setupTable(completedTable);
     addTasksTab();
     addCalendarTab();
@@ -332,6 +355,7 @@ TasksWindow::TasksWindow(const QString &dataDir, const QString &login, int userI
     QVBoxLayout *layout = new QVBoxLayout(this);
     layout->setContentsMargins(18, 18, 18, 18);
     layout->setSpacing(12);
+    layout->addWidget(&currentDateLabel, 0, Qt::AlignRight);
     layout->addWidget(&tabs);
     layout->addLayout(buttons);
 
@@ -347,13 +371,11 @@ void TasksWindow::addTasksTab()
     QVBoxLayout *layout = new QVBoxLayout(page);
     layout->setSpacing(10);
 
-    searchField.addItems({"По ID", "По названию"});
-    searchInput.setPlaceholderText("ID или часть названия");
+    searchInput.setPlaceholderText("Введите часть названия");
     QPushButton *apply = new QPushButton("Применить");
     QPushButton *reset = new QPushButton("Сбросить");
     QHBoxLayout *search = new QHBoxLayout;
     search->addWidget(new QLabel("Поиск"));
-    search->addWidget(&searchField);
     search->addWidget(&searchInput, 1);
     search->addWidget(apply);
     search->addWidget(reset);
@@ -407,6 +429,7 @@ void TasksWindow::addTasksTab()
     layout->addLayout(moreButtons);
 
     connect(&actions, &QButtonGroup::idClicked, this, &TasksWindow::changeTask);
+    connect(&table, &QTableWidget::itemSelectionChanged, &actions, [this] { updateTaskButtons(); });
     connect(rename, &QPushButton::clicked, this, &TasksWindow::renameTaskCategory);
     connect(apply, &QPushButton::clicked, this, [this] { obnovitTablicu(""); });
     connect(&searchInput, &QLineEdit::returnPressed, this, [this] { obnovitTablicu(""); });
@@ -422,10 +445,36 @@ void TasksWindow::addCalendarTab()
     styleCalendar(calendar);
     calendar.setMinimumDate(QDate(1, 1, 1));
     calendar.setMaximumDate(QDate(9999, 12, 31));
+    calendar.setVerticalHeaderFormat(QCalendarWidget::NoVerticalHeader);
+
+    QPushButton *today = new QPushButton("Сегодня");
+    layout->addWidget(today, 0, Qt::AlignLeft);
     layout->addWidget(&calendar);
-    layout->addWidget(&calendarTable, 1);
+
+    QString colors = "<span style='background-color: %1'>&nbsp;&nbsp;&nbsp;</span> Предстоящие"
+                     " &nbsp; <span style='background-color: %2'>&nbsp;&nbsp;&nbsp;</span> Просроченные"
+                     " &nbsp; <span style='background-color: %3'>&nbsp;&nbsp;&nbsp;</span> Выполненные";
+    layout->addWidget(new QLabel(colors.arg(upcomingTint.name(), dangerTint.name(), successTint.name())));
+    nearestTask.setTextFormat(Qt::PlainText);
+    nearestTask.setWordWrap(true);
+    layout->addWidget(&nearestTask);
+    layout->addWidget(&calendarCount);
+    calendarList.setSelectionMode(QAbstractItemView::NoSelection);
+    layout->addWidget(&calendarList, 1);
     layout->addWidget(&calendarMessage);
     connect(&calendar, &QCalendarWidget::selectionChanged, this, &TasksWindow::showCalendar);
+    connect(today, &QPushButton::clicked, this, [this] {
+        QDate date = QDate::currentDate();
+        if (calendar.selectedDate() == date)
+        {
+            showCalendar();
+        }
+        else
+        {
+            calendar.setSelectedDate(date);
+        }
+        calendar.showSelectedDate();
+    });
     tabs.addTab(page, "Календарь");
 }
 
@@ -467,6 +516,8 @@ void TasksWindow::addAccountTab()
     QWidget *page = new QWidget;
     QPushButton *login = new QPushButton("Сменить логин");
     QPushButton *password = new QPushButton("Сменить пароль");
+    QPushButton *remove = new QPushButton("Удалить учётную запись");
+    remove->setProperty("buttonRole", "danger");
     QVBoxLayout *layout = new QVBoxLayout(page);
     layout->setSpacing(10);
     accountLogin.setObjectName("accountLogin");
@@ -474,9 +525,11 @@ void TasksWindow::addAccountTab()
     layout->addWidget(&accountLogin);
     layout->addWidget(login, 0, Qt::AlignLeft);
     layout->addWidget(password, 0, Qt::AlignLeft);
+    layout->addWidget(remove, 0, Qt::AlignLeft);
     layout->addStretch();
     connect(login, &QPushButton::clicked, this, &TasksWindow::editLogin);
     connect(password, &QPushButton::clicked, this, &TasksWindow::editPassword);
+    connect(remove, &QPushButton::clicked, this, &TasksWindow::deleteAccount);
     tabs.addTab(page, "Учётная запись");
 }
 
@@ -505,6 +558,7 @@ void TasksWindow::chooseFilter(int field)
 
 void TasksWindow::changeTab(int tab)
 {
+    currentDateLabel.setText(QDate::currentDate().toString("dd.MM.yyyy"));
     if (tab == CalendarTab)
     {
         showCalendar();
@@ -526,6 +580,7 @@ void TasksWindow::resetView()
 
 void TasksWindow::obnovitTablicu(QString result)
 {
+    QString details;
     table.setRowCount(0);
     try
     {
@@ -537,112 +592,130 @@ void TasksWindow::obnovitTablicu(QString result)
         const QDateTime now = QDateTime::currentDateTime();
         Task task;
 
-        if (!query.isEmpty() && searchField.currentIndex() == 0)
+        QFile file(fileName);
+        openTaskFile(file);
+        QDataStream input(&file);
+        input.setVersion(QDataStream::Qt_6_0);
+        vector<Task> sortedTasks;
+        while (readTask(input, task))
         {
-            bool isNumber = false;
-            int taskId = query.toInt(&isNumber);
-            if (!isNumber || taskId <= 0)
+            if (task.ownerId != ownerId)
             {
-                throw runtime_error("Введите положительный ID задачи");
+                continue;
             }
-            bool found = findTask(fileName, taskId, ownerId, task);
-            if (found && proverkaFiltra(task, filter, filterText, value, now))
+            if (!query.isEmpty() && !podhoditNazvanie(task, query))
+            {
+                continue;
+            }
+            if (!proverkaFiltra(task, filter, filterText, value, now))
+            {
+                continue;
+            }
+            if (sortBy == 0)
             {
                 addTaskRow(table, task);
             }
-        }
-        else
-        {
-            QFile file(fileName);
-            openTaskFile(file);
-            QDataStream input(&file);
-            input.setVersion(QDataStream::Qt_6_0);
-            vector<Task> sortedTasks;
-            while (readTask(input, task))
+            else
             {
-                if (task.ownerId != ownerId)
-                {
-                    continue;
-                }
-                if (!query.isEmpty() && !podhoditNazvanie(task, query))
-                {
-                    continue;
-                }
-                if (!proverkaFiltra(task, filter, filterText, value, now))
-                {
-                    continue;
-                }
-                if (sortBy == 0)
-                {
-                    addTaskRow(table, task);
-                }
-                else
-                {
-                    // Запоминаем только подходящие записи для сортировки вывода.
-                    sortedTasks.push_back(task);
-                }
+                // Запоминаем только подходящие записи для сортировки вывода.
+                sortedTasks.push_back(task);
             }
-            if (sortBy != 0)
+        }
+        if (sortBy != 0)
+        {
+            sortTasks(sortedTasks, sortBy, sortDirection.currentIndex() == 0);
+            for (const Task &sortedTask : sortedTasks)
             {
-                sortTasks(sortedTasks, sortBy, sortDirection.currentIndex() == 0);
-                for (const Task &sortedTask : sortedTasks)
-                {
-                    addTaskRow(table, sortedTask);
-                }
+                addTaskRow(table, sortedTask);
             }
         }
 
         if (table.rowCount() == 0)
         {
-            if (!result.isEmpty())
-            {
-                result += ". ";
-            }
             if (!query.isEmpty())
             {
-                result += "Задача не найдена";
+                details = "Задача не найдена";
+            }
+            else if (filter == AllTasks)
+            {
+                details = "Список задач пуст";
             }
             else
             {
-                result += filter == AllTasks ? "Список задач пуст" : "Нет подходящих задач";
+                details = "Нет подходящих задач";
             }
         }
     }
     catch (const exception &error)
     {
         table.setRowCount(0);
-        if (!result.isEmpty())
-        {
-            result += ". ";
-        }
-        result += QString::fromUtf8(error.what());
+        details = QString::fromUtf8(error.what());
     }
-    message.setText(result);
+    if (!result.isEmpty() && !details.isEmpty())
+    {
+        result += ". ";
+    }
+    message.setText(result + details);
+    currentDateLabel.setText(QDate::currentDate().toString("dd.MM.yyyy"));
+    updateTaskButtons();
+}
+
+void TasksWindow::updateTaskButtons()
+{
+    int selected = table.selectionModel()->selectedRows(0).size();
+    for (int action = Edit; action <= Remove; action++)
+    {
+        bool enabled = selected == 1 || (selected > 1 && action >= CompleteSelected);
+        actions.button(action)->setEnabled(enabled);
+    }
+}
+
+void TasksWindow::addTask()
+{
+    try
+    {
+        Task task;
+        TaskForm form(this, task, getCategories(fileName, ownerId));
+        if (form.exec() != QDialog::Accepted)
+        {
+            message.setText("Операция отменена");
+            return;
+        }
+        saveNewTask(fileName, ownerId, task);
+        obnovitTablicu("Задача добавлена");
+    }
+    catch (const exception &error)
+    {
+        QMessageBox::warning(this, "Ошибка", QString::fromUtf8(error.what()));
+    }
 }
 
 void TasksWindow::changeTask(int action)
 {
+    if (action == Add)
+    {
+        addTask();
+        return;
+    }
+
     try
     {
         vector<int> ids;
-        if (action != Add)
+        for (const QModelIndex &row : table.selectionModel()->selectedRows(0))
         {
-            for (const QModelIndex &row : table.selectionModel()->selectedRows(0))
-            {
-                ids.push_back(table.item(row.row(), 0)->text().toInt());
-            }
-            if (ids.empty())
-            {
-                message.setText("Выберите задачу");
-                return;
-            }
+            ids.push_back(table.item(row.row(), 0)->text().toInt());
+        }
+        if (ids.empty())
+        {
+            message.setText("Выберите задачу");
+            return;
         }
 
         if (action == Remove)
         {
             QMessageBox confirm(QMessageBox::Question, "Удаление", "Удалить выбранные задачи?", QMessageBox::NoButton, this);
             QPushButton *yes = confirm.addButton("Да", QMessageBox::YesRole);
-            setButtonColor(yes, deleteColor);
+            yes->setProperty("buttonRole", "danger");
             QPushButton *no = confirm.addButton("Нет", QMessageBox::NoRole);
             confirm.setDefaultButton(no);
             confirm.exec();
@@ -662,23 +735,20 @@ void TasksWindow::changeTask(int action)
             return;
         }
 
-        Task task;
-        if (action != Add)
+        if (ids.size() != 1)
         {
-            if (ids.size() != 1)
-            {
-                message.setText("Выберите одну задачу");
-                return;
-            }
-            if (!findTask(fileName, ids.front(), ownerId, task))
-            {
-                obnovitTablicu("");
-                message.setText("Задача не найдена");
-                return;
-            }
+            message.setText("Выберите одну задачу");
+            return;
+        }
+        Task task;
+        if (!findTask(fileName, ids.front(), ownerId, task))
+        {
+            obnovitTablicu("");
+            message.setText("Задача не найдена");
+            return;
         }
 
-        if (action == Add || action == Edit)
+        if (action == Edit)
         {
             TaskForm form(this, task, getCategories(fileName, ownerId));
             if (form.exec() != QDialog::Accepted)
@@ -688,10 +758,10 @@ void TasksWindow::changeTask(int action)
             }
         }
 
-        if (action == Add || action == Copy)
+        if (action == Copy)
         {
             saveNewTask(fileName, ownerId, task);
-            obnovitTablicu(action == Add ? "Задача добавлена" : "Создана копия задачи");
+            obnovitTablicu("Создана копия задачи");
             return;
         }
         if (action == ChangeStatus)
@@ -757,65 +827,123 @@ void TasksWindow::renameTaskCategory()
     }
 }
 
-void TasksWindow::showFileTasks(bool calendarView, const QString &result)
+void TasksWindow::showCalendar()
 {
-    QTableWidget &view = calendarView ? calendarTable : completedTable;
-    QLabel &viewMessage = calendarView ? calendarMessage : completedMessage;
-    QString path = calendarView ? fileName : completedFile;
-    QDate date = calendar.selectedDate();
-    view.setRowCount(0);
+    const QDate date = calendar.selectedDate();
+    const QDateTime now = QDateTime::currentDateTime();
+    QDateTime nearestDeadline;
+    QString nearestTitle;
+    calendar.setDateTextFormat(QDate(), QTextCharFormat());
+    calendarList.clear();
+    calendarMessage.clear();
+    currentDateLabel.setText(now.date().toString("dd.MM.yyyy"));
+
     try
     {
-        QFile file(path);
+        QFile file(fileName);
+        bool hasTasks = openTaskFile(file, true);
+        QDataStream input(&file);
+        input.setVersion(QDataStream::Qt_6_0);
+        Task task;
+        while (hasTasks && readTask(input, task))
+        {
+            if (task.ownerId != ownerId)
+            {
+                continue;
+            }
+
+            QDate day = taskDate(task);
+            bool overdue = prosrochena(task, now);
+            QColor color = upcomingTint;
+            if (task.done)
+            {
+                color = successTint;
+            }
+            else if (overdue)
+            {
+                color = dangerTint;
+            }
+
+            if (day == date)
+            {
+                QTime time(task.hour, task.minute);
+                QString text = time.toString("HH:mm") + " — " + QString::fromStdString(task.title);
+                QListWidgetItem *item = new QListWidgetItem(text, &calendarList);
+                item->setBackground(color);
+                item->setToolTip(text);
+            }
+
+            QTextCharFormat format = calendar.dateTextFormat(day);
+            QColor previousColor = format.background().color();
+            bool hasColor = format.hasProperty(QTextFormat::BackgroundBrush);
+            bool canReplace = !hasColor || previousColor == successTint || overdue;
+            if (canReplace && color != previousColor)
+            {
+                format.setBackground(color);
+                calendar.setDateTextFormat(day, format);
+            }
+
+            if (task.done || overdue)
+            {
+                continue;
+            }
+            QDateTime deadline = srokZadachi(task);
+            if (!nearestDeadline.isValid() || deadline < nearestDeadline)
+            {
+                nearestDeadline = deadline;
+                nearestTitle = QString::fromStdString(task.title);
+            }
+        }
+
+        calendarCount.setText(date.toString("dd.MM.yyyy") + " — задач: " + QString::number(calendarList.count()));
+        if (nearestDeadline.isValid())
+        {
+            nearestTask.setText("Ближайшая задача: " + nearestTitle + " — " + nearestDeadline.toString("dd.MM.yyyy, HH:mm"));
+        }
+        else
+        {
+            nearestTask.setText("Предстоящих задач нет");
+        }
+    }
+    catch (const exception &error)
+    {
+        calendar.setDateTextFormat(QDate(), QTextCharFormat());
+        calendarList.clear();
+        calendarCount.setText(date.toString("dd.MM.yyyy"));
+        nearestTask.clear();
+        calendarMessage.setText(QString::fromUtf8(error.what()));
+    }
+}
+
+void TasksWindow::showCompleted(const QString &result)
+{
+    completedTable.setRowCount(0);
+    try
+    {
+        QFile file(completedFile);
         openTaskFile(file);
         QDataStream input(&file);
         input.setVersion(QDataStream::Qt_6_0);
         Task task;
         while (readTask(input, task))
         {
-            if (task.ownerId != ownerId)
+            if (task.ownerId == ownerId && task.done)
             {
-                continue;
-            }
-            bool show = task.done;
-            if (calendarView)
-            {
-                show = taskDate(task) == date;
-            }
-            if (show)
-            {
-                addTaskRow(view, task);
+                addTaskRow(completedTable, task);
             }
         }
 
-        if (!result.isEmpty())
+        completedMessage.setText(result);
+        if (result.isEmpty() && completedTable.rowCount() == 0)
         {
-            viewMessage.setText(result);
-        }
-        else if (view.rowCount() == 0)
-        {
-            viewMessage.setText(calendarView ? "На эту дату задач нет" : "Выполненных задач нет");
-        }
-        else
-        {
-            viewMessage.clear();
+            completedMessage.setText("Выполненных задач нет");
         }
     }
     catch (const exception &error)
     {
-        view.setRowCount(0);
-        viewMessage.setText(QString::fromUtf8(error.what()));
+        completedTable.setRowCount(0);
+        completedMessage.setText(QString::fromUtf8(error.what()));
     }
-}
-
-void TasksWindow::showCalendar()
-{
-    showFileTasks(true);
-}
-
-void TasksWindow::showCompleted(const QString &result)
-{
-    showFileTasks(false, result);
 }
 
 void TasksWindow::saveCompleted()
@@ -894,6 +1022,7 @@ void TasksWindow::editLogin()
             const QString newLogin = dialog.textValue().trimmed();
             changeLogin(usersFile, ownerId, newLogin.toStdString());
             loginName = newLogin;
+            setWindowTitle("Kultask — " + loginName);
             accountLogin.setText("Логин: " + loginName);
             QMessageBox::information(this, "Учётная запись", "Логин изменён");
             return;
@@ -940,14 +1069,50 @@ void TasksWindow::editPassword()
     }
 }
 
+void TasksWindow::deleteAccount()
+{
+    QDialog dialog(this);
+    dialog.setWindowTitle("Удаление учётной записи");
+    QLabel warning("Учётная запись и все её задачи, включая выполненные, будут удалены безвозвратно.");
+    warning.setWordWrap(true);
+    QLineEdit password;
+    password.setEchoMode(QLineEdit::Password);
+    QPushButton *remove = new QPushButton("Удалить");
+    remove->setProperty("buttonRole", "danger");
+    remove->setAutoDefault(false);
+    QPushButton *cancel = new QPushButton("Отмена");
+    cancel->setDefault(true);
+
+    QFormLayout *form = new QFormLayout(&dialog);
+    form->addRow(&warning);
+    form->addRow("Текущий пароль", &password);
+    form->addRow(remove, cancel);
+    password.setFocus();
+
+    connect(cancel, &QPushButton::clicked, &dialog, &QDialog::reject);
+    connect(remove, &QPushButton::clicked, &dialog, &QDialog::accept);
+    if (dialog.exec() != QDialog::Accepted)
+    {
+        return;
+    }
+
+    try
+    {
+        deleteUser(usersFile, fileName, completedFile, ownerId, password.text().toStdString());
+        accept();
+    }
+    catch (const exception &error)
+    {
+        QMessageBox::warning(this, "Учётная запись не удалена", QString::fromUtf8(error.what()));
+    }
+}
+
 LoginForm::LoginForm(QWidget *parent, bool isRegistration, const QString &fileName)
-    : QDialog(parent), usersFile(fileName), registration(isRegistration)
+    : QDialog(parent, parent ? Qt::WindowFlags() : mainWindowFlags), usersFile(fileName), registration(isRegistration)
 {
     setWindowTitle(registration ? "Регистрация" : "Kultask");
     resize(440, 480);
 
-    QLabel *logo = new QLabel;
-    logo->setPixmap(QApplication::windowIcon().pixmap(64, 64));
     QLabel *appTitle = new QLabel("Kultask");
     QFont titleFont = appTitle->font();
     titleFont.setPixelSize(30);
@@ -979,7 +1144,6 @@ LoginForm::LoginForm(QWidget *parent, bool isRegistration, const QString &fileNa
     QVBoxLayout *form = new QVBoxLayout(panel);
     form->setContentsMargins(28, 24, 28, 24);
     form->setSpacing(8);
-    form->addWidget(logo, 0, Qt::AlignHCenter);
     form->addWidget(appTitle, 0, Qt::AlignHCenter);
     form->addSpacing(12);
     form->addWidget(loginLabel);
@@ -1017,13 +1181,13 @@ void LoginForm::submitForm()
         else
         {
             ownerId = loginUser(usersFile, loginText, passwordText);
-            if (ownerId == 0)
-            {
-                QMessageBox::warning(this, "Вход", "Неверный логин или пароль");
-                password.clear();
-                password.setFocus();
-                return;
-            }
+        }
+        if (!registration && ownerId == 0)
+        {
+            QMessageBox::warning(this, "Вход", "Неверный логин или пароль");
+            password.clear();
+            password.setFocus();
+            return;
         }
         password.clear();
         accept();
@@ -1045,18 +1209,28 @@ void LoginForm::openRegistration()
     }
 }
 
+static bool showMainWindow(QDialog &window)
+{
+    QEventLoop loop;
+    QObject::connect(&window, &QDialog::finished, &loop, &QEventLoop::quit);
+    window.show();
+    loop.exec();
+    return window.result() == QDialog::Accepted;
+}
+
 void showLogin(const QString &dataDir)
 {
+    QString usersFile = QDir(dataDir).filePath("users.dat");
     while (true)
     {
-        LoginForm login(nullptr, false, QDir(dataDir).filePath("users.dat"));
-        if (login.exec() != QDialog::Accepted || login.ownerId <= 0)
+        LoginForm login(nullptr, false, usersFile);
+        if (!showMainWindow(login) || login.ownerId <= 0)
         {
             return;
         }
 
         TasksWindow tasks(dataDir, login.loginName, login.ownerId);
-        if (tasks.exec() != QDialog::Accepted)
+        if (!showMainWindow(tasks))
         {
             return;
         }

@@ -5,7 +5,7 @@
 #include <QFileInfo>
 #include <QSaveFile>
 #include <climits>
-#include <set>
+#include <map>
 #include <stdexcept>
 
 using namespace std;
@@ -24,15 +24,15 @@ bool openTaskFile(QFile &file, bool missingOk)
         return true;
     }
     QFileInfo info(file.fileName());
-    if (!info.exists() && !info.isSymLink())
+    if (info.exists() || info.isSymLink())
     {
-        if (missingOk)
-        {
-            return false;
-        }
+        throw runtime_error("Не удалось открыть файл задач");
+    }
+    if (!missingOk)
+    {
         throw runtime_error("Файл не найден");
     }
-    throw runtime_error("Не удалось открыть файл задач");
+    return false;
 }
 
 bool validText(const string &text, unsigned int maxLength)
@@ -335,18 +335,23 @@ void changeTasks(const QString &fileName, int ownerId, const vector<int> &ids, b
     input.setVersion(QDataStream::Qt_6_0);
     output.setVersion(QDataStream::Qt_6_0);
 
-    // В контейнерах только ID. Убираем ID из списка, когда находим запись.
-    set<int> selected(ids.begin(), ids.end());
-    set<int> ostalis = selected;
+    map<int, bool> foundIds;
+    for (int id : ids)
+    {
+        foundIds[id] = false;
+    }
+
     Task task;
     while (readTask(input, task))
     {
-        if (task.ownerId == ownerId && selected.count(task.id) > 0)
+        auto found = foundIds.find(task.id);
+        if (task.ownerId == ownerId && found != foundIds.end())
         {
-            if (ostalis.erase(task.id) == 0)
+            if (found->second)
             {
                 throw runtime_error("В файле повторяется задача");
             }
+            found->second = true;
             if (deleteTasks)
             {
                 continue;
@@ -355,9 +360,12 @@ void changeTasks(const QString &fileName, int ownerId, const vector<int> &ids, b
         }
         writeTask(output, task);
     }
-    if (!ostalis.empty())
+    for (const auto &entry : foundIds)
     {
-        throw runtime_error("Некоторые выбранные задачи не найдены");
+        if (!entry.second)
+        {
+            throw runtime_error("Некоторые выбранные задачи не найдены");
+        }
     }
     finishTaskOutput(file, tempFile);
 }
@@ -413,13 +421,14 @@ QStringList getCategories(const QString &fileName, int ownerId)
     Task task;
     while (readTask(input, task))
     {
-        if (task.ownerId == ownerId)
+        if (task.ownerId != ownerId)
         {
-            QString name = QString::fromStdString(task.category);
-            if (!names.contains(name))
-            {
-                names.append(name);
-            }
+            continue;
+        }
+        QString name = QString::fromStdString(task.category);
+        if (!names.contains(name))
+        {
+            names.append(name);
         }
     }
     names.sort();
