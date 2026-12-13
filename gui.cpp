@@ -10,6 +10,7 @@
 #include <QFile>
 #include <QFont>
 #include <QFormLayout>
+#include <QFrame>
 #include <QHeaderView>
 #include <QHBoxLayout>
 #include <QIcon>
@@ -19,10 +20,8 @@
 #include <QPalette>
 #include <QPixmap>
 #include <QPushButton>
-#include <QScreen>
 #include <QScrollArea>
-#include <QTabBar>
-#include <QTransform>
+#include <QTextCharFormat>
 #include <QVBoxLayout>
 #include <exception>
 #include <stdexcept>
@@ -33,16 +32,9 @@ using namespace std;
 const QStringList priorities = {"Низкий", "Средний", "Высокий"};
 const QStringList statuses = {"Не выполнена", "Выполнена"};
 const QStringList repeats = {"Без повторения", "Каждый день", "Каждую неделю", "Каждый месяц", "Каждый год"};
-const QColor primaryColor("#C4D8EC");
-const QColor panelColor("#E0EAF5");
-const QColor deleteColor("#F3D0D6");
-
-static void setButtonColor(QPushButton *button, const QColor &color)
-{
-    QPalette palette = button->palette();
-    palette.setColor(QPalette::Button, color);
-    button->setPalette(palette);
-}
+const QColor successTint("#263E36");
+const QColor warningTint("#443823");
+const QColor dangerTint("#472E34");
 
 void applyTheme(QApplication &app)
 {
@@ -50,49 +42,109 @@ void applyTheme(QApplication &app)
     QFont font = app.font();
     font.setPixelSize(14);
     app.setFont(font);
-    const QColor textColor("#40536D");
+    const QColor textColor("#EEF0F4");
+    const QColor mutedText("#A7AFBA");
     QPalette palette = app.palette();
-    palette.setColor(QPalette::Window, QColor("#F4F7FB"));
+    palette.setColor(QPalette::Window, QColor("#1C1E22"));
     palette.setColor(QPalette::WindowText, textColor);
     palette.setColor(QPalette::Text, textColor);
     palette.setColor(QPalette::ButtonText, textColor);
-    palette.setColor(QPalette::Button, QColor("#DCE3EF"));
-    palette.setColor(QPalette::Base, QColor("#FFFFFF"));
-    palette.setColor(QPalette::AlternateBase, QColor("#F7FAFD"));
-    palette.setColor(QPalette::Mid, QColor("#CCDDEC"));
-    palette.setColor(QPalette::Highlight, primaryColor);
-    palette.setColor(QPalette::HighlightedText, textColor);
-    palette.setColor(QPalette::PlaceholderText, QColor("#6C7D93"));
-    palette.setColor(QPalette::Disabled, QPalette::ButtonText, QColor("#77869A"));
-
-    const QPixmap landscape(":/kultask/background.png");
-    QScreen *screen = app.primaryScreen();
-    if (!landscape.isNull() && screen)
-    {
-        const QSize desktop = screen->virtualSize();
-        const int sky = landscape.height() / 3;
-        const qreal scaleX = qreal(desktop.width()) / landscape.width();
-        const qreal scaleY = qreal(desktop.height()) / (landscape.height() - sky);
-        const qreal scale = qMax(scaleX, scaleY);
-        // Кисть покрывает рабочий стол целиком, поэтому фон не идёт плиткой.
-        QTransform placement;
-        placement.scale(scale, scale);
-        placement.translate(0, -sky);
-        QBrush background(landscape);
-        background.setColor(QColor("#F4F7FB"));
-        background.setTransform(placement);
-        palette.setBrush(QPalette::Window, background);
-    }
-
+    palette.setColor(QPalette::Button, QColor("#2C3037"));
+    palette.setColor(QPalette::Base, QColor("#1E2126"));
+    palette.setColor(QPalette::AlternateBase, QColor("#25282E"));
+    palette.setColor(QPalette::Mid, QColor("#3D434D"));
+    palette.setColor(QPalette::Highlight, QColor("#365475"));
+    palette.setColor(QPalette::HighlightedText, QColor("#F5F8FC"));
+    palette.setColor(QPalette::PlaceholderText, mutedText);
+    palette.setColor(QPalette::ToolTipBase, QColor("#2C3037"));
+    palette.setColor(QPalette::ToolTipText, textColor);
+    palette.setColor(QPalette::Link, QColor("#A6C8F6"));
+    palette.setColor(QPalette::Disabled, QPalette::WindowText, mutedText);
+    palette.setColor(QPalette::Disabled, QPalette::Text, mutedText);
+    palette.setColor(QPalette::Disabled, QPalette::ButtonText, mutedText);
     app.setPalette(palette);
     app.setWindowIcon(QIcon(":/kultask/icon.png"));
 
-    QString rounding = "QPushButton{background:palette(button);padding:7px 12px;}";
-    rounding += "QLineEdit,QPlainTextEdit,QComboBox,QAbstractSpinBox{background:palette(base);padding:6px 9px;}";
-    rounding += "QPushButton,QLineEdit,QPlainTextEdit,QComboBox,QAbstractSpinBox{border:1px solid palette(mid);border-radius:10px;}";
-    rounding += "QPushButton:focus,QLineEdit:focus,QPlainTextEdit:focus,QComboBox:focus,QAbstractSpinBox:focus{border-color:palette(highlight);}";
-    rounding += "QComboBox QLineEdit,QAbstractSpinBox QLineEdit{border:none;padding:0;}";
-    app.setStyleSheet(rounding);
+    app.setStyleSheet(R"(
+        QFrame#loginPanel, QLabel#accountLogin {
+            background: #23262B;
+            border: 1px solid palette(mid);
+            border-radius: 10px;
+        }
+        QLabel#accountLogin { padding: 14px; font-weight: bold; }
+
+        QPushButton, QLineEdit, QPlainTextEdit {
+            border: 1px solid palette(mid);
+            border-radius: 6px;
+        }
+        QPushButton { background: palette(button); padding: 7px 12px; }
+        QPushButton:enabled:hover { background: #383E47; }
+        QPushButton:enabled:pressed { background: #24282F; }
+        QPushButton[buttonRole="primary"] {
+            background: #A6C8F6;
+            color: #172433;
+            border-color: #A6C8F6;
+            font-weight: bold;
+        }
+        QPushButton[buttonRole="primary"]:hover { background: #BBD7FA; }
+        QPushButton[buttonRole="primary"]:pressed { background: #90B5E5; }
+        QPushButton[buttonRole="danger"] {
+            background: #3B282D;
+            color: #F7C1C8;
+            border-color: #6A424A;
+        }
+        QPushButton[buttonRole="danger"]:hover { background: #51343C; }
+        QPushButton[buttonRole="danger"]:pressed { background: #302126; }
+        QPushButton:disabled { background: #25282E; color: #A7AFBA; }
+        QPushButton:focus, QLineEdit:focus, QPlainTextEdit:focus {
+            border-color: #A6C8F6;
+        }
+        QPushButton[buttonRole="primary"]:focus { border-color: #F5F8FC; }
+        QLineEdit, QPlainTextEdit { background: palette(base); padding: 7px 9px; }
+        QComboBox, QAbstractSpinBox { min-height: 30px; }
+        QComboBox QLineEdit, QAbstractSpinBox QLineEdit {
+            background: transparent;
+            border: none;
+            padding: 0;
+        }
+
+        QTabWidget::pane { background: #23262B; border: 1px solid palette(mid); }
+        QTabBar::tab {
+            background: palette(window);
+            color: #A7AFBA;
+            padding: 9px 16px;
+            border: 1px solid transparent;
+            border-top-left-radius: 6px;
+            border-top-right-radius: 6px;
+        }
+        QTabBar::tab:hover { background: #2C3037; color: #EEF0F4; }
+        QTabBar::tab:selected {
+            background: #23262B;
+            color: #EEF0F4;
+            border-color: palette(mid);
+            border-bottom: 2px solid #A6C8F6;
+        }
+
+        QTableWidget, QScrollArea#statisticsArea { border: 1px solid palette(mid); }
+        QTableWidget { gridline-color: #343942; }
+        QTableWidget QHeaderView::section, QTableWidget QTableCornerButton::section {
+            background: #2C3037;
+            color: #DCE1E8;
+            border: none;
+            border-right: 1px solid #3D434D;
+            border-bottom: 1px solid #3D434D;
+            padding: 6px 8px;
+        }
+        QTableWidget QHeaderView::section:horizontal { font-weight: bold; }
+    )");
+}
+
+static void styleCalendar(QCalendarWidget &calendar)
+{
+    QTextCharFormat weekend = calendar.weekdayTextFormat(Qt::Saturday);
+    weekend.setForeground(QColor("#F1B5BD"));
+    calendar.setWeekdayTextFormat(Qt::Saturday, weekend);
+    calendar.setWeekdayTextFormat(Qt::Sunday, weekend);
 }
 
 static void setupTable(QTableWidget &table)
@@ -102,9 +154,7 @@ static void setupTable(QTableWidget &table)
     table.setSelectionBehavior(QAbstractItemView::SelectRows);
     table.setEditTriggers(QAbstractItemView::NoEditTriggers);
     table.setAlternatingRowColors(true);
-    QPalette header = table.horizontalHeader()->palette();
-    header.setColor(QPalette::Button, panelColor);
-    table.horizontalHeader()->setPalette(header);
+    table.verticalHeader()->setDefaultSectionSize(34);
     table.horizontalHeader()->setStretchLastSection(true);
     table.setColumnWidth(0, 55);
     table.setColumnWidth(1, 150);
@@ -131,15 +181,15 @@ static void addTaskRow(QTableWidget &table, const Task &task)
         table.setItem(row, column, new QTableWidgetItem(cells[column]));
     }
 
-    const QColor priorityColors[] = {QColor("#D5E8DC"), QColor("#F4E6C7"), deleteColor};
+    const QColor priorityColors[] = {successTint, warningTint, dangerTint};
     table.item(row, 3)->setBackground(QBrush(priorityColors[task.priority - 1]));
     if (task.done)
     {
-        table.item(row, 5)->setBackground(QBrush(QColor("#D5E8DC")));
+        table.item(row, 5)->setBackground(QBrush(successTint));
     }
     else if (prosrochena(task, QDateTime::currentDateTime()))
     {
-        table.item(row, 4)->setBackground(QBrush(deleteColor));
+        table.item(row, 4)->setBackground(QBrush(dangerTint));
     }
 }
 
@@ -164,6 +214,10 @@ TaskForm::TaskForm(QWidget *parent, Task &currentTask, const QStringList &catego
     repeat.setCurrentIndex(task.repeatType);
 
     date.setCalendarPopup(true);
+    if (QCalendarWidget *popup = date.calendarWidget())
+    {
+        styleCalendar(*popup);
+    }
     date.setDisplayFormat("dd.MM.yyyy");
     date.setDateRange(QDate(1, 1, 1), QDate(9999, 12, 31));
     date.setDate(task.id == 0 ? QDate::currentDate() : taskDate(task));
@@ -179,9 +233,11 @@ TaskForm::TaskForm(QWidget *parent, Task &currentTask, const QStringList &catego
     tags.setPlaceholderText("Через запятую");
 
     QPushButton *save = new QPushButton("Сохранить");
-    setButtonColor(save, primaryColor);
+    save->setProperty("buttonRole", "primary");
     QPushButton *cancel = new QPushButton("Отмена");
     QFormLayout *form = new QFormLayout(this);
+    form->setContentsMargins(20, 20, 20, 20);
+    form->setSpacing(10);
     form->addRow("Название", &title);
     form->addRow("Описание", &description);
     form->addRow("Категория", &category);
@@ -245,12 +301,7 @@ TasksWindow::TasksWindow(const QString &dataDir, const QString &login, int userI
     completedFile = dir.filePath("completed.dat");
     usersFile = dir.filePath("users.dat");
     setWindowTitle("Kultask — Мои задачи");
-    resize(1000, 620);
-    QPalette panel = tabs.palette();
-    panel.setColor(QPalette::Window, panelColor);
-    tabs.setPalette(panel);
-    panel.setColor(QPalette::Button, panelColor);
-    tabs.tabBar()->setPalette(panel);
+    resize(1080, 660);
     message.setTextFormat(Qt::PlainText);
     message.setWordWrap(true);
     calendarMessage.setTextFormat(Qt::PlainText);
@@ -294,11 +345,11 @@ void TasksWindow::addTasksTab()
 {
     QWidget *page = new QWidget;
     QVBoxLayout *layout = new QVBoxLayout(page);
+    layout->setSpacing(10);
 
     searchField.addItems({"По ID", "По названию"});
     searchInput.setPlaceholderText("ID или часть названия");
     QPushButton *apply = new QPushButton("Применить");
-    setButtonColor(apply, primaryColor);
     QPushButton *reset = new QPushButton("Сбросить");
     QHBoxLayout *search = new QHBoxLayout;
     search->addWidget(new QLabel("Поиск"));
@@ -333,11 +384,11 @@ void TasksWindow::addTasksTab()
         QPushButton *button = new QPushButton(name);
         if (action == Add)
         {
-            setButtonColor(button, primaryColor);
+            button->setProperty("buttonRole", "primary");
         }
         else if (action == Remove)
         {
-            setButtonColor(button, deleteColor);
+            button->setProperty("buttonRole", "danger");
         }
         if (action < CompleteSelected)
         {
@@ -368,6 +419,7 @@ void TasksWindow::addCalendarTab()
 {
     QWidget *page = new QWidget;
     QVBoxLayout *layout = new QVBoxLayout(page);
+    styleCalendar(calendar);
     calendar.setMinimumDate(QDate(1, 1, 1));
     calendar.setMaximumDate(QDate(9999, 12, 31));
     layout->addWidget(&calendar);
@@ -382,7 +434,7 @@ void TasksWindow::addCompletedTab()
     QWidget *page = new QWidget;
     QVBoxLayout *layout = new QVBoxLayout(page);
     QPushButton *save = new QPushButton("Сформировать второй файл");
-    setButtonColor(save, primaryColor);
+    save->setProperty("buttonRole", "primary");
     QPushButton *open = new QPushButton("Просмотреть второй файл");
     QHBoxLayout *buttons = new QHBoxLayout;
     buttons->addWidget(save);
@@ -401,6 +453,9 @@ void TasksWindow::addStatisticsTab()
     QWidget *page = new QWidget;
     QVBoxLayout *layout = new QVBoxLayout(page);
     QScrollArea *area = new QScrollArea;
+    area->setObjectName("statisticsArea");
+    statistics.setMargin(18);
+    statistics.setBackgroundRole(QPalette::Base);
     area->setWidget(&statistics);
     area->setWidgetResizable(true);
     layout->addWidget(area);
@@ -413,6 +468,8 @@ void TasksWindow::addAccountTab()
     QPushButton *login = new QPushButton("Сменить логин");
     QPushButton *password = new QPushButton("Сменить пароль");
     QVBoxLayout *layout = new QVBoxLayout(page);
+    layout->setSpacing(10);
+    accountLogin.setObjectName("accountLogin");
     accountLogin.setText("Логин: " + loginName);
     layout->addWidget(&accountLogin);
     layout->addWidget(login, 0, Qt::AlignLeft);
@@ -669,7 +726,7 @@ void TasksWindow::renameTaskCategory()
         oldName.addItems(categories);
         QLineEdit newName;
         QPushButton *save = new QPushButton("Сохранить");
-        setButtonColor(save, primaryColor);
+        save->setProperty("buttonRole", "primary");
         QPushButton *cancel = new QPushButton("Отмена");
         QFormLayout *form = new QFormLayout(&dialog);
         form->addRow("Категория", &oldName);
@@ -856,7 +913,7 @@ void TasksWindow::editPassword()
     password.setEchoMode(QLineEdit::Password);
     newPassword.setEchoMode(QLineEdit::Password);
     QPushButton *save = new QPushButton("Сохранить");
-    setButtonColor(save, primaryColor);
+    save->setProperty("buttonRole", "primary");
     QPushButton *cancel = new QPushButton("Отмена");
     QFormLayout *form = new QFormLayout(&dialog);
     form->addRow("Текущий пароль", &password);
@@ -890,7 +947,7 @@ LoginForm::LoginForm(QWidget *parent, bool isRegistration, const QString &fileNa
     resize(440, 480);
 
     QLabel *logo = new QLabel;
-    logo->setPixmap(QApplication::windowIcon().pixmap(90, 90));
+    logo->setPixmap(QApplication::windowIcon().pixmap(64, 64));
     QLabel *appTitle = new QLabel("Kultask");
     QFont titleFont = appTitle->font();
     titleFont.setPixelSize(30);
@@ -906,15 +963,22 @@ LoginForm::LoginForm(QWidget *parent, bool isRegistration, const QString &fileNa
 
     QPushButton *submit = new QPushButton(registration ? "Зарегистрироваться" : "Войти");
     QPushButton *second = new QPushButton(registration ? "Отмена" : "Регистрация");
-    setButtonColor(submit, primaryColor);
+    submit->setProperty("buttonRole", "primary");
     submit->setMinimumHeight(42);
     second->setMinimumHeight(40);
     submit->setDefault(true);
 
-    QVBoxLayout *form = new QVBoxLayout(this);
-    form->setContentsMargins(52, 24, 52, 24);
-    form->setSpacing(7);
-    form->addStretch();
+    QFrame *panel = new QFrame;
+    panel->setObjectName("loginPanel");
+    QVBoxLayout *layout = new QVBoxLayout(this);
+    layout->setContentsMargins(36, 24, 36, 24);
+    layout->addStretch();
+    layout->addWidget(panel);
+    layout->addStretch();
+
+    QVBoxLayout *form = new QVBoxLayout(panel);
+    form->setContentsMargins(28, 24, 28, 24);
+    form->setSpacing(8);
     form->addWidget(logo, 0, Qt::AlignHCenter);
     form->addWidget(appTitle, 0, Qt::AlignHCenter);
     form->addSpacing(12);
@@ -926,7 +990,6 @@ LoginForm::LoginForm(QWidget *parent, bool isRegistration, const QString &fileNa
     form->addSpacing(8);
     form->addWidget(submit);
     form->addWidget(second);
-    form->addStretch();
 
     connect(submit, &QPushButton::clicked, this, &LoginForm::submitForm);
     if (registration)
