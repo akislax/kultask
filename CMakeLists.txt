@@ -11,3 +11,5 @@ pkg_check_modules(SODIUM REQUIRED IMPORTED_TARGET libsodium>=1.0.15)
 
 add_executable(kultask main.cpp auth.cpp calendar.cpp gui.cpp hash.cpp reports.cpp task.cpp)
 target_link_libraries(kultask PRIVATE Qt6::Core Qt6::Widgets PkgConfig::SODIUM)
+
+qt_add_resources(kultask "theme" PREFIX "/kultask" FILES background.png icon.png)

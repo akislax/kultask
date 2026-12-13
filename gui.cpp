@@ -2,17 +2,27 @@
 #include "auth.h"
 #include "calendar.h"
 #include "reports.h"
+#include <QApplication>
+#include <QBrush>
+#include <QColor>
 #include <QDataStream>
 #include <QDir>
 #include <QFile>
+#include <QFont>
 #include <QFormLayout>
 #include <QHeaderView>
 #include <QHBoxLayout>
+#include <QIcon>
 #include <QInputDialog>
 #include <QItemSelectionModel>
 #include <QMessageBox>
+#include <QPalette>
+#include <QPixmap>
 #include <QPushButton>
+#include <QScreen>
 #include <QScrollArea>
+#include <QTabBar>
+#include <QTransform>
 #include <QVBoxLayout>
 #include <exception>
 #include <stdexcept>
@@ -23,6 +33,67 @@ using namespace std;
 const QStringList priorities = {"Низкий", "Средний", "Высокий"};
 const QStringList statuses = {"Не выполнена", "Выполнена"};
 const QStringList repeats = {"Без повторения", "Каждый день", "Каждую неделю", "Каждый месяц", "Каждый год"};
+const QColor primaryColor("#C4D8EC");
+const QColor panelColor("#E0EAF5");
+const QColor deleteColor("#F3D0D6");
+
+static void setButtonColor(QPushButton *button, const QColor &color)
+{
+    QPalette palette = button->palette();
+    palette.setColor(QPalette::Button, color);
+    button->setPalette(palette);
+}
+
+void applyTheme(QApplication &app)
+{
+    app.setStyle("Fusion");
+    QFont font = app.font();
+    font.setPixelSize(14);
+    app.setFont(font);
+    const QColor textColor("#40536D");
+    QPalette palette = app.palette();
+    palette.setColor(QPalette::Window, QColor("#F4F7FB"));
+    palette.setColor(QPalette::WindowText, textColor);
+    palette.setColor(QPalette::Text, textColor);
+    palette.setColor(QPalette::ButtonText, textColor);
+    palette.setColor(QPalette::Button, QColor("#DCE3EF"));
+    palette.setColor(QPalette::Base, QColor("#FFFFFF"));
+    palette.setColor(QPalette::AlternateBase, QColor("#F7FAFD"));
+    palette.setColor(QPalette::Mid, QColor("#CCDDEC"));
+    palette.setColor(QPalette::Highlight, primaryColor);
+    palette.setColor(QPalette::HighlightedText, textColor);
+    palette.setColor(QPalette::PlaceholderText, QColor("#6C7D93"));
+    palette.setColor(QPalette::Disabled, QPalette::ButtonText, QColor("#77869A"));
+
+    const QPixmap landscape(":/kultask/background.png");
+    QScreen *screen = app.primaryScreen();
+    if (!landscape.isNull() && screen)
+    {
+        const QSize desktop = screen->virtualSize();
+        const int sky = landscape.height() / 3;
+        const qreal scaleX = qreal(desktop.width()) / landscape.width();
+        const qreal scaleY = qreal(desktop.height()) / (landscape.height() - sky);
+        const qreal scale = qMax(scaleX, scaleY);
+        // Кисть покрывает рабочий стол целиком, поэтому фон не идёт плиткой.
+        QTransform placement;
+        placement.scale(scale, scale);
+        placement.translate(0, -sky);
+        QBrush background(landscape);
+        background.setColor(QColor("#F4F7FB"));
+        background.setTransform(placement);
+        palette.setBrush(QPalette::Window, background);
+    }
+
+    app.setPalette(palette);
+    app.setWindowIcon(QIcon(":/kultask/icon.png"));
+
+    QString rounding = "QPushButton{background:palette(button);padding:7px 12px;}";
+    rounding += "QLineEdit,QPlainTextEdit,QComboBox,QAbstractSpinBox{background:palette(base);padding:6px 9px;}";
+    rounding += "QPushButton,QLineEdit,QPlainTextEdit,QComboBox,QAbstractSpinBox{border:1px solid palette(mid);border-radius:10px;}";
+    rounding += "QPushButton:focus,QLineEdit:focus,QPlainTextEdit:focus,QComboBox:focus,QAbstractSpinBox:focus{border-color:palette(highlight);}";
+    rounding += "QComboBox QLineEdit,QAbstractSpinBox QLineEdit{border:none;padding:0;}";
+    app.setStyleSheet(rounding);
+}
 
 static void setupTable(QTableWidget &table)
 {
@@ -30,6 +101,10 @@ static void setupTable(QTableWidget &table)
     table.setHorizontalHeaderLabels({"ID", "Название", "Категория", "Приоритет", "Срок", "Состояние", "Повторение", "Теги", "Описание"});
     table.setSelectionBehavior(QAbstractItemView::SelectRows);
     table.setEditTriggers(QAbstractItemView::NoEditTriggers);
+    table.setAlternatingRowColors(true);
+    QPalette header = table.horizontalHeader()->palette();
+    header.setColor(QPalette::Button, panelColor);
+    table.horizontalHeader()->setPalette(header);
     table.horizontalHeader()->setStretchLastSection(true);
     table.setColumnWidth(0, 55);
     table.setColumnWidth(1, 150);
@@ -54,6 +129,17 @@ static void addTaskRow(QTableWidget &table, const Task &task)
     for (int column = 0; column < table.columnCount(); column++)
     {
         table.setItem(row, column, new QTableWidgetItem(cells[column]));
+    }
+
+    const QColor priorityColors[] = {QColor("#D5E8DC"), QColor("#F4E6C7"), deleteColor};
+    table.item(row, 3)->setBackground(QBrush(priorityColors[task.priority - 1]));
+    if (task.done)
+    {
+        table.item(row, 5)->setBackground(QBrush(QColor("#D5E8DC")));
+    }
+    else if (prosrochena(task, QDateTime::currentDateTime()))
+    {
+        table.item(row, 4)->setBackground(QBrush(deleteColor));
     }
 }
 
@@ -93,6 +179,7 @@ TaskForm::TaskForm(QWidget *parent, Task &currentTask, const QStringList &catego
     tags.setPlaceholderText("Через запятую");
 
     QPushButton *save = new QPushButton("Сохранить");
+    setButtonColor(save, primaryColor);
     QPushButton *cancel = new QPushButton("Отмена");
     QFormLayout *form = new QFormLayout(this);
     form->addRow("Название", &title);
@@ -159,6 +246,11 @@ TasksWindow::TasksWindow(const QString &dataDir, const QString &login, int userI
     usersFile = dir.filePath("users.dat");
     setWindowTitle("Kultask — Мои задачи");
     resize(1000, 620);
+    QPalette panel = tabs.palette();
+    panel.setColor(QPalette::Window, panelColor);
+    tabs.setPalette(panel);
+    panel.setColor(QPalette::Button, panelColor);
+    tabs.tabBar()->setPalette(panel);
     message.setTextFormat(Qt::PlainText);
     message.setWordWrap(true);
     calendarMessage.setTextFormat(Qt::PlainText);
@@ -187,6 +279,8 @@ TasksWindow::TasksWindow(const QString &dataDir, const QString &login, int userI
     buttons->addWidget(exit);
 
     QVBoxLayout *layout = new QVBoxLayout(this);
+    layout->setContentsMargins(18, 18, 18, 18);
+    layout->setSpacing(12);
     layout->addWidget(&tabs);
     layout->addLayout(buttons);
 
@@ -204,6 +298,7 @@ void TasksWindow::addTasksTab()
     searchField.addItems({"По ID", "По названию"});
     searchInput.setPlaceholderText("ID или часть названия");
     QPushButton *apply = new QPushButton("Применить");
+    setButtonColor(apply, primaryColor);
     QPushButton *reset = new QPushButton("Сбросить");
     QHBoxLayout *search = new QHBoxLayout;
     search->addWidget(new QLabel("Поиск"));
@@ -236,6 +331,14 @@ void TasksWindow::addTasksTab()
     for (const QString &name : names)
     {
         QPushButton *button = new QPushButton(name);
+        if (action == Add)
+        {
+            setButtonColor(button, primaryColor);
+        }
+        else if (action == Remove)
+        {
+            setButtonColor(button, deleteColor);
+        }
         if (action < CompleteSelected)
         {
             buttons->addWidget(button);
@@ -279,6 +382,7 @@ void TasksWindow::addCompletedTab()
     QWidget *page = new QWidget;
     QVBoxLayout *layout = new QVBoxLayout(page);
     QPushButton *save = new QPushButton("Сформировать второй файл");
+    setButtonColor(save, primaryColor);
     QPushButton *open = new QPushButton("Просмотреть второй файл");
     QHBoxLayout *buttons = new QHBoxLayout;
     buttons->addWidget(save);
@@ -481,6 +585,7 @@ void TasksWindow::changeTask(int action)
         {
             QMessageBox confirm(QMessageBox::Question, "Удаление", "Удалить выбранные задачи?", QMessageBox::NoButton, this);
             QPushButton *yes = confirm.addButton("Да", QMessageBox::YesRole);
+            setButtonColor(yes, deleteColor);
             QPushButton *no = confirm.addButton("Нет", QMessageBox::NoRole);
             confirm.setDefaultButton(no);
             confirm.exec();
@@ -564,6 +669,7 @@ void TasksWindow::renameTaskCategory()
         oldName.addItems(categories);
         QLineEdit newName;
         QPushButton *save = new QPushButton("Сохранить");
+        setButtonColor(save, primaryColor);
         QPushButton *cancel = new QPushButton("Отмена");
         QFormLayout *form = new QFormLayout(&dialog);
         form->addRow("Категория", &oldName);
@@ -750,6 +856,7 @@ void TasksWindow::editPassword()
     password.setEchoMode(QLineEdit::Password);
     newPassword.setEchoMode(QLineEdit::Password);
     QPushButton *save = new QPushButton("Сохранить");
+    setButtonColor(save, primaryColor);
     QPushButton *cancel = new QPushButton("Отмена");
     QFormLayout *form = new QFormLayout(&dialog);
     form->addRow("Текущий пароль", &password);
@@ -780,14 +887,46 @@ LoginForm::LoginForm(QWidget *parent, bool isRegistration, const QString &fileNa
     : QDialog(parent), usersFile(fileName), registration(isRegistration)
 {
     setWindowTitle(registration ? "Регистрация" : "Kultask");
+    resize(440, 480);
+
+    QLabel *logo = new QLabel;
+    logo->setPixmap(QApplication::windowIcon().pixmap(90, 90));
+    QLabel *appTitle = new QLabel("Kultask");
+    QFont titleFont = appTitle->font();
+    titleFont.setPixelSize(30);
+    titleFont.setBold(true);
+    appTitle->setFont(titleFont);
+    QLabel *loginLabel = new QLabel("Логин");
+    QLabel *passwordLabel = new QLabel("Пароль");
+    loginLabel->setBuddy(&login);
+    passwordLabel->setBuddy(&password);
+    login.setPlaceholderText("Введите логин");
+    password.setPlaceholderText("Введите пароль");
     password.setEchoMode(QLineEdit::Password);
+
     QPushButton *submit = new QPushButton(registration ? "Зарегистрироваться" : "Войти");
     QPushButton *second = new QPushButton(registration ? "Отмена" : "Регистрация");
-    QFormLayout *form = new QFormLayout(this);
-    form->addRow("Логин", &login);
-    form->addRow("Пароль", &password);
-    form->addRow(submit, second);
+    setButtonColor(submit, primaryColor);
+    submit->setMinimumHeight(42);
+    second->setMinimumHeight(40);
     submit->setDefault(true);
+
+    QVBoxLayout *form = new QVBoxLayout(this);
+    form->setContentsMargins(52, 24, 52, 24);
+    form->setSpacing(7);
+    form->addStretch();
+    form->addWidget(logo, 0, Qt::AlignHCenter);
+    form->addWidget(appTitle, 0, Qt::AlignHCenter);
+    form->addSpacing(12);
+    form->addWidget(loginLabel);
+    form->addWidget(&login);
+    form->addSpacing(4);
+    form->addWidget(passwordLabel);
+    form->addWidget(&password);
+    form->addSpacing(8);
+    form->addWidget(submit);
+    form->addWidget(second);
+    form->addStretch();
 
     connect(submit, &QPushButton::clicked, this, &LoginForm::submitForm);
     if (registration)

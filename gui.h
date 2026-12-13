@@ -12,6 +12,8 @@
 #include <QTabWidget>
 #include <QTimeEdit>
 
+class QApplication;
+
 class TaskForm : public QDialog
 {
     Task &task;
@@ -86,4 +88,5 @@ private:
     void openRegistration();
 };
 
+void applyTheme(QApplication &app);
 void showLogin(const QString &dataDir);

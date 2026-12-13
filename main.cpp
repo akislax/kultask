@@ -14,6 +14,7 @@ int main(int argc, char *argv[])
     app.setApplicationName("Kultask");
     app.setQuitOnLastWindowClosed(false);
     QLocale::setDefault(QLocale(QLocale::Russian, QLocale::Russia));
+    applyTheme(app);
 
     try
     {
