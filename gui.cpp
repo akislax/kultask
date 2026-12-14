@@ -179,7 +179,7 @@ static void setupTable(QTableWidget &table)
     table.setColumnWidth(7, 160);
     table.setColumnWidth(8, 150);
     table.setColumnHidden(0, true);
-    table.verticalHeader()->hide();
+    table.verticalHeader()->show();
 }
 
 static void addTaskRow(QTableWidget &table, const Task &task)
