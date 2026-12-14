@@ -335,23 +335,23 @@ void changeTasks(const QString &fileName, int ownerId, const vector<int> &ids, b
     input.setVersion(QDataStream::Qt_6_0);
     output.setVersion(QDataStream::Qt_6_0);
 
-    map<int, bool> foundIds;
+    map<int, bool> seenById;
     for (int id : ids)
     {
-        foundIds[id] = false;
+        seenById[id] = false;
     }
 
     Task task;
     while (readTask(input, task))
     {
-        auto found = foundIds.find(task.id);
-        if (task.ownerId == ownerId && found != foundIds.end())
+        auto selectedId = seenById.find(task.id);
+        if (task.ownerId == ownerId && selectedId != seenById.end())
         {
-            if (found->second)
+            if (selectedId->second)
             {
                 throw runtime_error("В файле повторяется задача");
             }
-            found->second = true;
+            selectedId->second = true;
             if (deleteTasks)
             {
                 continue;
@@ -360,7 +360,7 @@ void changeTasks(const QString &fileName, int ownerId, const vector<int> &ids, b
         }
         writeTask(output, task);
     }
-    for (const auto &entry : foundIds)
+    for (const auto &entry : seenById)
     {
         if (!entry.second)
         {

@@ -15,3 +15,5 @@ int loginUser(const QString &fileName, const std::string &login, const std::stri
 void changeLogin(const QString &fileName, int userId, const std::string &newLogin);
 void changePassword(const QString &fileName, int userId, const std::string &password, const std::string &newPassword);
 void deleteUser(const QString &usersFile, const QString &tasksFile, const QString &completedFile, int userId, const std::string &password);
+bool hasPendingUserDeletion(const QString &dataPath);
+void recoverUserDeletion(const QString &dataPath);

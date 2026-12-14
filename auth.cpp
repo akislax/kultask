@@ -1,11 +1,14 @@
 #include "auth.h"
 #include "hash.h"
 #include "task.h"
+#include <QByteArray>
 #include <QDataStream>
+#include <QDir>
 #include <QFile>
 #include <QFileInfo>
 #include <QSaveFile>
 #include <climits>
+#include <cstdio>
 #include <stdexcept>
 
 using namespace std;
@@ -241,6 +244,105 @@ void changePassword(const QString &fileName, int userId, const string &password,
     saveUser(fileName, user);
 }
 
+// Наличие первого каталога означает, что удаление нужно откатить.
+static const QString deletionBackup = ".kultask-delete-backup";
+static const QString deletionStaging = ".kultask-delete-staging";
+static const QStringList deletionFiles = {"tasks.dat", "completed.dat", "users.dat"};
+
+static bool renameDeletionPath(const QString &from, const QString &to)
+{
+    const QByteArray sourceName = QFile::encodeName(from);
+    const QByteArray targetName = QFile::encodeName(to);
+    return std::rename(sourceName.constData(), targetName.constData()) == 0;
+}
+
+static bool removeDeletionStaging(const QDir &dataDir)
+{
+    QFileInfo info(dataDir.filePath(deletionStaging));
+    if (info.isSymLink())
+    {
+        return false;
+    }
+    if (!info.exists())
+    {
+        return true;
+    }
+    if (!info.isDir())
+    {
+        return false;
+    }
+    return QDir(info.filePath()).removeRecursively();
+}
+
+bool hasPendingUserDeletion(const QString &dataPath)
+{
+    QFileInfo info(QDir(dataPath).filePath(deletionBackup));
+    return info.exists() || info.isSymLink();
+}
+
+void recoverUserDeletion(const QString &dataPath)
+{
+    QDir dataDir(dataPath);
+    if (hasPendingUserDeletion(dataPath))
+    {
+        QFileInfo info(dataDir.filePath(deletionBackup));
+        if (!info.isDir() || info.isSymLink())
+        {
+            throw runtime_error("Не удалось открыть резервные копии удаления учётной записи");
+        }
+
+        QDir backup(info.filePath());
+        for (const QString &name : deletionFiles)
+        {
+            QFileInfo saved(backup.filePath(name));
+            if (!saved.exists() && !saved.isSymLink())
+            {
+                continue;
+            }
+
+            // Переименование заменяет файл без повторной записи его содержимого.
+            if (saved.isSymLink() || !saved.isFile() ||
+                !renameDeletionPath(saved.filePath(), dataDir.filePath(name)))
+            {
+                throw runtime_error("Не удалось восстановить данные. Резервные копии оставлены для следующего запуска");
+            }
+        }
+        if (!dataDir.rmdir(deletionBackup))
+        {
+            throw runtime_error("Не удалось завершить восстановление данных");
+        }
+    }
+
+    // В этом каталоге могут остаться копии до начала или после завершения удаления.
+    removeDeletionStaging(dataDir);
+}
+
+static void backupUserFiles(const QDir &dataDir)
+{
+    if (!removeDeletionStaging(dataDir) ||
+        !dataDir.mkdir(deletionStaging, QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner))
+    {
+        throw runtime_error("Не удалось подготовить каталог резервных копий");
+    }
+
+    QDir staging(dataDir.filePath(deletionStaging));
+    // Отсутствующие файлы удаление не создаёт, копировать их не нужно.
+    for (const QString &name : deletionFiles)
+    {
+        QString path = dataDir.filePath(name);
+        if (QFileInfo::exists(path) && !QFile::copy(path, staging.filePath(name)))
+        {
+            removeDeletionStaging(dataDir);
+            throw runtime_error("Не удалось создать резервные копии");
+        }
+    }
+    if (!renameDeletionPath(staging.path(), dataDir.filePath(deletionBackup)))
+    {
+        removeDeletionStaging(dataDir);
+        throw runtime_error("Не удалось создать резервные копии");
+    }
+}
+
 static bool prepareTaskRemoval(QSaveFile &outputFile, int userId)
 {
     QFile file(outputFile.fileName());
@@ -278,6 +380,32 @@ void deleteUser(const QString &usersFile, const QString &tasksFile, const QStrin
         throw runtime_error("Введите текущий пароль");
     }
 
+    QDir dataDir(QFileInfo(usersFile).absolutePath());
+    if (QFileInfo(usersFile).absoluteFilePath() != dataDir.filePath("users.dat") ||
+        QFileInfo(tasksFile).absoluteFilePath() != dataDir.filePath("tasks.dat") ||
+        QFileInfo(completedFile).absoluteFilePath() != dataDir.filePath("completed.dat"))
+    {
+        throw runtime_error("Не удалось определить файлы для удаления учётной записи");
+    }
+    if (hasPendingUserDeletion(dataDir.path()))
+    {
+        throw runtime_error("Сначала нужно восстановить данные при новом запуске Kultask");
+    }
+
+    for (const QString &name : deletionFiles)
+    {
+        QFileInfo info(dataDir.filePath(name));
+        if (info.isSymLink() || (info.exists() && !info.isFile()))
+        {
+            throw runtime_error("Для удаления учётной записи нужны обычные файлы данных");
+        }
+    }
+
+    if (!verifyPassword(password, findUser(usersFile, userId).passwordHash))
+    {
+        throw runtime_error("Неверный текущий пароль");
+    }
+
     QFile file(usersFile);
     openUsers(file);
     QSaveFile tempUsers(usersFile);
@@ -302,10 +430,6 @@ void deleteUser(const QString &usersFile, const QString &tasksFile, const QStrin
         {
             throw runtime_error("В файле повторяется учётная запись");
         }
-        if (!verifyPassword(password, user.passwordHash))
-        {
-            throw runtime_error("Неверный текущий пароль");
-        }
         found = true;
     }
     if (file.error() != QFileDevice::NoError)
@@ -322,17 +446,33 @@ void deleteUser(const QString &usersFile, const QString &tasksFile, const QStrin
     bool hasTasks = prepareTaskRemoval(tempTasks, userId);
     bool hasCompleted = prepareTaskRemoval(tempCompleted, userId);
 
-    // Учётная запись остаётся в файле, пока сохраняются изменения в обоих файлах задач.
-    if (hasTasks && !tempTasks.commit())
+    backupUserFiles(dataDir);
+
+    try
     {
-        throw runtime_error("Не удалось сохранить tasks.dat");
+        if (hasTasks && !tempTasks.commit())
+        {
+            throw runtime_error("Не удалось сохранить tasks.dat. Исходные данные восстановлены");
+        }
+        if (hasCompleted && !tempCompleted.commit())
+        {
+            throw runtime_error("Не удалось сохранить completed.dat. Исходные данные восстановлены");
+        }
+        if (!tempUsers.commit())
+        {
+            throw runtime_error("Не удалось сохранить users.dat. Исходные данные восстановлены");
+        }
+        // После смены имени каталога операция считается завершённой.
+        if (!renameDeletionPath(dataDir.filePath(deletionBackup), dataDir.filePath(deletionStaging)))
+        {
+            throw runtime_error("Не удалось завершить удаление. Исходные данные восстановлены");
+        }
     }
-    if (hasCompleted && !tempCompleted.commit())
+    catch (...)
     {
-        throw runtime_error("Не удалось сохранить completed.dat. Часть задач могла быть удалена");
+        recoverUserDeletion(dataDir.path());
+        throw;
     }
-    if (!tempUsers.commit())
-    {
-        throw runtime_error("Не удалось сохранить users.dat. Связанные задачи уже удалены");
-    }
+
+    removeDeletionStaging(dataDir);
 }

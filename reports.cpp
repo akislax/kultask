@@ -11,8 +11,10 @@ using namespace std;
 
 bool sozdatOtchet(const QString &fileName, const QString &completedFile, int ownerId)
 {
-    QFile file(fileName);
-    openTaskFile(file);
+    QFile tasks(fileName);
+    QFile oldReportFile(completedFile);
+    openTaskFile(tasks);
+    const bool hasOldReport = openTaskFile(oldReportFile, true);
 
     QSaveFile tempFile(completedFile);
     if (!tempFile.open(QIODevice::WriteOnly))
@@ -20,35 +22,53 @@ bool sozdatOtchet(const QString &fileName, const QString &completedFile, int own
         throw runtime_error("Не удалось сохранить выполненные задачи");
     }
 
-    QDataStream input(&file), output(&tempFile);
-    input.setVersion(QDataStream::Qt_6_0);
+    QDataStream taskInput(&tasks);
+    QDataStream reportInput(&oldReportFile);
+    QDataStream output(&tempFile);
+    taskInput.setVersion(QDataStream::Qt_6_0);
+    reportInput.setVersion(QDataStream::Qt_6_0);
     output.setVersion(QDataStream::Qt_6_0);
-    bool found = false;
     Task task;
-    while (readTask(input, task))
+    while (hasOldReport && readTask(reportInput, task))
+    {
+        if (task.ownerId != ownerId)
+        {
+            writeTask(output, task);
+        }
+    }
+
+    bool hasDoneTasks = false;
+    while (readTask(taskInput, task))
     {
         if (task.ownerId == ownerId && task.done)
         {
             writeTask(output, task);
-            found = true;
+            hasDoneTasks = true;
         }
     }
-    // Предыдущая выгрузка заменяется только после чтения всего файла задач.
+
+    if (tasks.error() != QFileDevice::NoError ||
+        (hasOldReport && oldReportFile.error() != QFileDevice::NoError))
+    {
+        throw runtime_error("Не удалось прочитать файл задач");
+    }
+    tasks.close();
+    oldReportFile.close();
     if (!tempFile.commit())
     {
         throw runtime_error("Не удалось сохранить выполненные задачи");
     }
-    return found;
+    return hasDoneTasks;
 }
 
 TaskStatistics poschitatZadachi(const QString &fileName, int ownerId)
 {
+    TaskStatistics stats;
     QFile file(fileName);
     openTaskFile(file);
     QDataStream input(&file);
     input.setVersion(QDataStream::Qt_6_0);
 
-    TaskStatistics stats;
     QDateTime now = QDateTime::currentDateTime();
     Task task;
     while (readTask(input, task))
@@ -76,6 +96,10 @@ TaskStatistics poschitatZadachi(const QString &fileName, int ownerId)
         {
             stats.overdue++;
         }
+    }
+    if (file.error() != QFileDevice::NoError)
+    {
+        throw runtime_error("Не удалось прочитать файл задач");
     }
     return stats;
 }

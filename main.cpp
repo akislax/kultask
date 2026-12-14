@@ -1,3 +1,4 @@
+#include "auth.h"
 #include "gui.h"
 #include "hash.h"
 #include <QApplication>
@@ -37,6 +38,7 @@ int main(int argc, char *argv[])
             throw std::runtime_error("Kultask уже открыт или папка данных недоступна");
         }
 
+        recoverUserDeletion(dataDir.path());
         showLogin(dataDir.path());
     }
     catch (const std::exception &error)
