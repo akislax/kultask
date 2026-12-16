@@ -1,30 +1,35 @@
-#include "calendar.h"
-#include "task.h"
+#include "dates.h"
+#include "tasks.h"
 #include <QTimeZone>
 #include <stdexcept>
 
+// собираем дату из отдельных полей
 QDate taskDate(const Task &task)
 {
     return QDate(task.year, task.month, task.day);
 }
 
-QDateTime srokZadachi(const Task &task)
+// собираем дату и время для сравнения сроков
+QDateTime taskDeadline(const Task &task)
 {
-    // Дату и время сравниваем как введённые, без перевода часового пояса.
+    // дату и время сравниваем как введённые, без перевода часового пояса
     return QDateTime(taskDate(task), QTime(task.hour, task.minute), QTimeZone::utc());
 }
 
-bool naSegodnya(const Task &task, const QDateTime &now)
+// проверяем срок на сегодня
+bool isToday(const Task &task, const QDateTime &now)
 {
     return !task.done && taskDate(task) == now.date();
 }
 
-bool predstoyashaya(const Task &task, const QDateTime &now)
+// проверяем срок после сегодняшнего дня
+bool isUpcoming(const Task &task, const QDateTime &now)
 {
     return !task.done && taskDate(task) > now.date();
 }
 
-bool prosrochena(const Task &task, const QDateTime &now)
+// проверяем просрочку с точностью до минуты
+bool isOverdue(const Task &task, const QDateTime &now)
 {
     if (task.done)
     {
@@ -43,22 +48,23 @@ bool prosrochena(const Task &task, const QDateTime &now)
     return deadline < currentMinute;
 }
 
-void perenosDaty(Task &task)
+// переносим срок согласно виду повторения
+void moveDeadline(Task &task)
 {
     QDate date = taskDate(task);
-    if (task.repeatType == 1)
+    if (task.repeat == 1)
     {
         date = date.addDays(1);
     }
-    else if (task.repeatType == 2)
+    else if (task.repeat == 2)
     {
         date = date.addDays(7);
     }
-    else if (task.repeatType == 3)
+    else if (task.repeat == 3)
     {
         date = date.addMonths(1);
     }
-    else if (task.repeatType == 4)
+    else if (task.repeat == 4)
     {
         date = date.addYears(1);
     }

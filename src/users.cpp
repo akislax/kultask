@@ -1,6 +1,6 @@
-#include "auth.h"
-#include "hash.h"
-#include "task.h"
+#include "users.h"
+#include "password.h"
+#include "tasks.h"
 #include <QByteArray>
 #include <QDataStream>
 #include <QDir>
@@ -13,9 +13,10 @@
 
 using namespace std;
 
-const unsigned int userFormat = 0x4B555301; // Отметка формата уже записанных пользователей.
+const unsigned int userFormat = 0x4B555301; // отметка формата уже записанных пользователей
 const unsigned int maxLoginLength = 255;
 
+// открываем список пользователей, при регистрации допускаем отсутствие файла
 static bool openUsers(QFile &file, bool missingOk = false)
 {
     if (file.open(QIODevice::ReadOnly))
@@ -30,6 +31,7 @@ static bool openUsers(QFile &file, bool missingOk = false)
     throw runtime_error("Не удалось открыть список пользователей");
 }
 
+// проверяем допустимость логина
 static void checkLogin(const string &login)
 {
     if (login.size() > maxLoginLength)
@@ -42,6 +44,7 @@ static void checkLogin(const string &login)
     }
 }
 
+// читаем и проверяем одну запись пользователя
 static bool readUser(QDataStream &input, User &user)
 {
     if (input.atEnd())
@@ -64,6 +67,7 @@ static bool readUser(QDataStream &input, User &user)
     return true;
 }
 
+// записываем одну учётную запись
 static void writeUser(QDataStream &output, const User &user)
 {
     output << userFormat << user.id;
@@ -75,6 +79,7 @@ static void writeUser(QDataStream &output, const User &user)
     }
 }
 
+// проверяем уникальность логина и назначаем id
 void registerUser(const QString &fileName, const string &login, const string &password)
 {
     checkLogin(login);
@@ -91,8 +96,9 @@ void registerUser(const QString &fileName, const string &login, const string &pa
         throw runtime_error("Не удалось сохранить учётную запись");
     }
 
-    QDataStream input(&file), output(&tempFile);
-    // В старых файлах использована версия Qt 6.0. Для записи нужна та же версия.
+    QDataStream input(&file);
+    QDataStream output(&tempFile);
+    // в старых файлах использована версия Qt 6.0. Для записи нужна та же версия
     input.setVersion(QDataStream::Qt_6_0);
     output.setVersion(QDataStream::Qt_6_0);
     int maxId = 0;
@@ -120,6 +126,10 @@ void registerUser(const QString &fileName, const string &login, const string &pa
     newUser.passwordHash = hashPassword(password);
     writeUser(output, newUser);
 
+    if (file.isOpen() && file.error() != QFileDevice::NoError)
+    {
+        throw runtime_error("Не удалось прочитать список пользователей");
+    }
     file.close();
     if (!tempFile.commit())
     {
@@ -127,6 +137,7 @@ void registerUser(const QString &fileName, const string &login, const string &pa
     }
 }
 
+// ищем логин и проверяем пароль
 int loginUser(const QString &fileName, const string &login, const string &password)
 {
     if (!validText(login, maxLoginLength) || password.empty())
@@ -155,9 +166,14 @@ int loginUser(const QString &fileName, const string &login, const string &passwo
         }
         return user.id;
     }
+    if (file.error() != QFileDevice::NoError)
+    {
+        throw runtime_error("Не удалось прочитать список пользователей");
+    }
     return 0;
 }
 
+// ищем пользователя по id
 static User findUser(const QString &fileName, int userId)
 {
     QFile file(fileName);
@@ -173,9 +189,14 @@ static User findUser(const QString &fileName, int userId)
             return user;
         }
     }
+    if (file.error() != QFileDevice::NoError)
+    {
+        throw runtime_error("Не удалось прочитать список пользователей");
+    }
     throw runtime_error("Учётная запись не найдена");
 }
 
+// заменяем запись пользователя через временный файл
 static void saveUser(const QString &fileName, const User &changedUser)
 {
     QFile file(fileName);
@@ -186,7 +207,8 @@ static void saveUser(const QString &fileName, const User &changedUser)
         throw runtime_error("Не удалось сохранить учётную запись");
     }
 
-    QDataStream input(&file), output(&tempFile);
+    QDataStream input(&file);
+    QDataStream output(&tempFile);
     input.setVersion(QDataStream::Qt_6_0);
     output.setVersion(QDataStream::Qt_6_0);
 
@@ -214,6 +236,10 @@ static void saveUser(const QString &fileName, const User &changedUser)
         throw runtime_error("Учётная запись не найдена");
     }
 
+    if (file.isOpen() && file.error() != QFileDevice::NoError)
+    {
+        throw runtime_error("Не удалось прочитать список пользователей");
+    }
     file.close();
     if (!tempFile.commit())
     {
@@ -221,6 +247,7 @@ static void saveUser(const QString &fileName, const User &changedUser)
     }
 }
 
+// меняем логин без изменения id
 void changeLogin(const QString &fileName, int userId, const string &newLogin)
 {
     checkLogin(newLogin);
@@ -229,6 +256,7 @@ void changeLogin(const QString &fileName, int userId, const string &newLogin)
     saveUser(fileName, user);
 }
 
+// проверяем старый пароль перед сменой
 void changePassword(const QString &fileName, int userId, const string &password, const string &newPassword)
 {
     if (password.empty() || newPassword.empty())
@@ -244,18 +272,20 @@ void changePassword(const QString &fileName, int userId, const string &password,
     saveUser(fileName, user);
 }
 
-// Наличие первого каталога означает, что удаление нужно откатить.
+// наличие первого каталога означает, что удаление нужно откатить
 static const QString deletionBackup = ".kultask-delete-backup";
 static const QString deletionStaging = ".kultask-delete-staging";
 static const QStringList deletionFiles = {"tasks.dat", "completed.dat", "users.dat"};
 
-static bool renameDeletionPath(const QString &from, const QString &to)
+// переименовываем файл или каталог без копирования
+static bool renameDeletionPath(const QString &source, const QString &target)
 {
-    const QByteArray sourceName = QFile::encodeName(from);
-    const QByteArray targetName = QFile::encodeName(to);
+    const QByteArray sourceName = QFile::encodeName(source);
+    const QByteArray targetName = QFile::encodeName(target);
     return std::rename(sourceName.constData(), targetName.constData()) == 0;
 }
 
+// удаляем только обычный служебный каталог
 static bool removeDeletionStaging(const QDir &dataDir)
 {
     QFileInfo info(dataDir.filePath(deletionStaging));
@@ -274,12 +304,14 @@ static bool removeDeletionStaging(const QDir &dataDir)
     return QDir(info.filePath()).removeRecursively();
 }
 
+// проверяем наличие незавершённого удаления
 bool hasPendingUserDeletion(const QString &dataPath)
 {
     QFileInfo info(QDir(dataPath).filePath(deletionBackup));
     return info.exists() || info.isSymLink();
 }
 
+// возвращаем исходные файлы перед запуском или после ошибки
 void recoverUserDeletion(const QString &dataPath)
 {
     QDir dataDir(dataPath);
@@ -300,7 +332,7 @@ void recoverUserDeletion(const QString &dataPath)
                 continue;
             }
 
-            // Переименование заменяет файл без повторной записи его содержимого.
+            // переименование заменяет файл без повторной записи его содержимого
             if (saved.isSymLink() || !saved.isFile() ||
                 !renameDeletionPath(saved.filePath(), dataDir.filePath(name)))
             {
@@ -313,10 +345,11 @@ void recoverUserDeletion(const QString &dataPath)
         }
     }
 
-    // В этом каталоге могут остаться копии до начала или после завершения удаления.
+    // в этом каталоге могут остаться копии до начала или после завершения удаления
     removeDeletionStaging(dataDir);
 }
 
+// сохраняем исходные файлы до первой замены
 static void backupUserFiles(const QDir &dataDir)
 {
     if (!removeDeletionStaging(dataDir) ||
@@ -326,7 +359,7 @@ static void backupUserFiles(const QDir &dataDir)
     }
 
     QDir staging(dataDir.filePath(deletionStaging));
-    // Отсутствующие файлы удаление не создаёт, копировать их не нужно.
+    // отсутствующие файлы удаление не создаёт, копировать их не нужно
     for (const QString &name : deletionFiles)
     {
         QString path = dataDir.filePath(name);
@@ -343,6 +376,7 @@ static void backupUserFiles(const QDir &dataDir)
     }
 }
 
+// переносим во временный файл записи других владельцев
 static bool prepareTaskRemoval(QSaveFile &outputFile, int userId)
 {
     QFile file(outputFile.fileName());
@@ -355,13 +389,14 @@ static bool prepareTaskRemoval(QSaveFile &outputFile, int userId)
         throw runtime_error("Не удалось подготовить файл задач к удалению записей");
     }
 
-    QDataStream input(&file), output(&outputFile);
+    QDataStream input(&file);
+    QDataStream output(&outputFile);
     input.setVersion(QDataStream::Qt_6_0);
     output.setVersion(QDataStream::Qt_6_0);
     Task task;
     while (readTask(input, task))
     {
-        if (task.ownerId != userId)
+        if (task.userId != userId)
         {
             writeTask(output, task);
         }
@@ -373,6 +408,7 @@ static bool prepareTaskRemoval(QSaveFile &outputFile, int userId)
     return true;
 }
 
+// удаляем связанные записи, затем аккаунт, с возможностью восстановления
 void deleteUser(const QString &usersFile, const QString &tasksFile, const QString &completedFile, int userId, const string &password)
 {
     if (password.empty())
@@ -414,7 +450,8 @@ void deleteUser(const QString &usersFile, const QString &tasksFile, const QStrin
         throw runtime_error("Не удалось подготовить список пользователей к удалению записи");
     }
 
-    QDataStream input(&file), output(&tempUsers);
+    QDataStream input(&file);
+    QDataStream output(&tempUsers);
     input.setVersion(QDataStream::Qt_6_0);
     output.setVersion(QDataStream::Qt_6_0);
     bool found = false;
@@ -442,7 +479,8 @@ void deleteUser(const QString &usersFile, const QString &tasksFile, const QStrin
     }
     file.close();
 
-    QSaveFile tempTasks(tasksFile), tempCompleted(completedFile);
+    QSaveFile tempTasks(tasksFile);
+    QSaveFile tempCompleted(completedFile);
     bool hasTasks = prepareTaskRemoval(tempTasks, userId);
     bool hasCompleted = prepareTaskRemoval(tempCompleted, userId);
 
@@ -462,7 +500,7 @@ void deleteUser(const QString &usersFile, const QString &tasksFile, const QStrin
         {
             throw runtime_error("Не удалось сохранить users.dat. Исходные данные восстановлены");
         }
-        // После смены имени каталога операция считается завершённой.
+        // после смены имени каталога операция считается завершённой
         if (!renameDeletionPath(dataDir.filePath(deletionBackup), dataDir.filePath(deletionStaging)))
         {
             throw runtime_error("Не удалось завершить удаление. Исходные данные восстановлены");

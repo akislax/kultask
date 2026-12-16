@@ -8,13 +8,25 @@ find_package(Qt6 REQUIRED COMPONENTS Widgets)
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(SODIUM REQUIRED IMPORTED_TARGET libsodium>=1.0.15)
 
-add_executable(kultask main.cpp auth.cpp calendar.cpp gui.cpp hash.cpp reports.cpp task.cpp)
+add_executable(kultask
+    src/main.cpp
+    src/users.cpp
+    src/tasks.cpp
+    src/dates.cpp
+    src/reports.cpp
+    src/password.cpp
+    src/login_window.cpp
+    src/tasks_window.cpp
+    src/task_form.cpp
+    src/theme.cpp
+)
+target_include_directories(kultask PRIVATE include)
 
 target_link_libraries(kultask PRIVATE Qt6::Widgets PkgConfig::SODIUM)
 
 install(TARGETS kultask DESTINATION bin)
-install(FILES kultask.desktop DESTINATION share/applications)
-install(FILES icon.png DESTINATION share/icons/hicolor/256x256/apps RENAME kultask.png)
+install(FILES resources/kultask.desktop DESTINATION share/applications)
+install(FILES resources/icon.png DESTINATION share/icons/hicolor/256x256/apps RENAME kultask.png)
 
 set(CPACK_GENERATOR "DEB")
 set(CPACK_PACKAGE_NAME "kultask")

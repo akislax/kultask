@@ -11,7 +11,7 @@ class Task
 {
 public:
     int id = 0;
-    int ownerId = 0;
+    int userId = 0; // id владельца
     std::string title;
     std::string description;
     std::string category;
@@ -22,7 +22,7 @@ public:
     int hour = 0;
     int minute = 0;
     bool done = false;
-    int repeatType = 0; // 0 — нет, 1 — день, 2 — неделя, 3 — месяц, 4 — год.
+    int repeat = 0; // 0 — нет, 1 — день, 2 — неделя, 3 — месяц, 4 — год
     std::vector<std::string> tags;
 };
 
@@ -32,12 +32,12 @@ void writeText(QDataStream &output, const std::string &text);
 bool validText(const std::string &text, unsigned int maxLength);
 bool readTask(QDataStream &input, Task &task);
 void writeTask(QDataStream &output, const Task &task);
-bool findTask(const QString &fileName, int taskId, int ownerId, Task &task);
-bool podhoditNazvanie(const Task &task, const QString &title);
-void saveNewTask(const QString &fileName, int ownerId, Task &newTask);
-void saveChanges(const QString &fileName, int ownerId, const Task &changedTask);
-void changeTasks(const QString &fileName, int ownerId, const std::vector<int> &ids, bool deleteTasks);
-void renameCategory(const QString &fileName, int ownerId, const std::string &oldName, const std::string &newName);
-QStringList getCategories(const QString &fileName, int ownerId);
-void proveritZadachu(const Task &task);
+bool findTask(const QString &fileName, int taskId, int userId, Task &task);
+bool matchTitle(const Task &task, const QString &title);
+void addTask(const QString &fileName, int userId, Task &newTask);
+void editTask(const QString &fileName, int userId, const Task &changedTask);
+void changeTasks(const QString &fileName, int userId, const std::vector<int> &ids, bool deleteTasks);
+void renameCategory(const QString &fileName, int userId, const std::string &oldName, const std::string &newName);
+QStringList getCategories(const QString &fileName, int userId);
+void checkTask(const Task &task);
 void setTaskDone(Task &task, bool done);

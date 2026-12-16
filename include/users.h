@@ -5,7 +5,7 @@
 class User
 {
 public:
-    int id = 0;
+    int id = 0; // id учётной записи
     std::string login;
     std::string passwordHash;
 };

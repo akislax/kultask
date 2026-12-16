@@ -1,6 +1,7 @@
-#include "auth.h"
-#include "gui.h"
-#include "hash.h"
+#include "users.h"
+#include "login_window.h"
+#include "theme.h"
+#include "password.h"
 #include <QApplication>
 #include <QDir>
 #include <QIcon>
@@ -9,6 +10,7 @@
 #include <QMessageBox>
 #include <stdexcept>
 
+// запускаем приложение и блокируем папку данных
 int main(int argc, char *argv[])
 {
     QApplication app(argc, argv);

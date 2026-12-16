@@ -1,5 +1,5 @@
-#include "task.h"
-#include "calendar.h"
+#include "tasks.h"
+#include "dates.h"
 #include <QDataStream>
 #include <QFile>
 #include <QFileInfo>
@@ -10,13 +10,14 @@
 
 using namespace std;
 
-const unsigned int taskFormat = 0x4B545301; // Отметка формата уже записанных задач.
+const unsigned int taskFormat = 0x4B545301; // отметка формата уже записанных задач
 const unsigned int maxTitleLength = 512;
 const unsigned int maxCategoryLength = 256;
 const unsigned int maxDescriptionLength = 4096;
 const unsigned int maxTagLength = 128;
 const unsigned int maxTags = 32;
 
+// открываем бинарный файл и отличаем отсутствие от ошибки
 bool openTaskFile(QFile &file, bool missingOk)
 {
     if (file.open(QIODevice::ReadOnly))
@@ -35,6 +36,7 @@ bool openTaskFile(QFile &file, bool missingOk)
     return false;
 }
 
+// проверяем длину и содержимое строки
 bool validText(const string &text, unsigned int maxLength)
 {
     if (text.size() > maxLength || text.find('\0') != string::npos)
@@ -44,7 +46,7 @@ bool validText(const string &text, unsigned int maxLength)
     return !QString::fromStdString(text).trimmed().isEmpty();
 }
 
-// Проверяем длину перед чтением текста из файла.
+// проверяем длину перед чтением текста из файла
 string readText(QDataStream &input, unsigned int maxLength)
 {
     unsigned int length = 0;
@@ -67,6 +69,7 @@ string readText(QDataStream &input, unsigned int maxLength)
     return text;
 }
 
+// записываем длину и содержимое строки
 void writeText(QDataStream &output, const string &text)
 {
     unsigned int length = text.size();
@@ -78,7 +81,8 @@ void writeText(QDataStream &output, const string &text)
     }
 }
 
-void proveritZadachu(const Task &task)
+// проверяем поля задачи перед сохранением
+void checkTask(const Task &task)
 {
     if (task.title.size() > maxTitleLength)
     {
@@ -104,7 +108,7 @@ void proveritZadachu(const Task &task)
     {
         throw runtime_error("Выберите приоритет");
     }
-    if (task.repeatType < 0 || task.repeatType > 4)
+    if (task.repeat < 0 || task.repeat > 4)
     {
         throw runtime_error("Выберите вид повторения");
     }
@@ -128,6 +132,7 @@ void proveritZadachu(const Task &task)
     }
 }
 
+// читаем одну запись и проверяем её формат
 bool readTask(QDataStream &input, Task &task)
 {
     if (input.atEnd())
@@ -136,12 +141,12 @@ bool readTask(QDataStream &input, Task &task)
     }
 
     unsigned int format = 0;
-    input >> format >> task.id >> task.ownerId;
+    input >> format >> task.id >> task.userId;
     if (input.status() != QDataStream::Ok || format != taskFormat)
     {
         throw runtime_error("Файл задач повреждён или создан другой версией");
     }
-    if (task.id <= 0 || task.ownerId <= 0)
+    if (task.id <= 0 || task.userId <= 0)
     {
         throw runtime_error("В файле задач есть повреждённая запись");
     }
@@ -150,10 +155,10 @@ bool readTask(QDataStream &input, Task &task)
     task.description = readText(input, maxDescriptionLength);
     task.category = readText(input, maxCategoryLength);
 
-    unsigned char done = 0; // Состояние задачи хранится в одном байте.
+    unsigned char done = 0; // состояние задачи хранится в одном байте
     unsigned int tagCount = 0;
     input >> task.priority >> task.day >> task.month >> task.year;
-    input >> task.hour >> task.minute >> done >> task.repeatType >> tagCount;
+    input >> task.hour >> task.minute >> done >> task.repeat >> tagCount;
     if (input.status() != QDataStream::Ok || done > 1 || tagCount > maxTags)
     {
         throw runtime_error("В файле задач есть повреждённая запись");
@@ -165,13 +170,14 @@ bool readTask(QDataStream &input, Task &task)
     {
         task.tags.push_back(readText(input, maxTagLength));
     }
-    proveritZadachu(task);
+    checkTask(task);
     return true;
 }
 
+// записываем поля в установленном бинарном формате
 void writeTask(QDataStream &output, const Task &task)
 {
-    output << taskFormat << task.id << task.ownerId;
+    output << taskFormat << task.id << task.userId;
     writeText(output, task.title);
     writeText(output, task.description);
     writeText(output, task.category);
@@ -179,7 +185,7 @@ void writeTask(QDataStream &output, const Task &task)
     unsigned char done = task.done;
     unsigned int tagCount = task.tags.size();
     output << task.priority << task.day << task.month << task.year;
-    output << task.hour << task.minute << done << task.repeatType << tagCount;
+    output << task.hour << task.minute << done << task.repeat << tagCount;
     for (const string &tag : task.tags)
     {
         writeText(output, tag);
@@ -190,6 +196,7 @@ void writeTask(QDataStream &output, const Task &task)
     }
 }
 
+// открываем временный файл для записи
 static void openTaskOutput(QSaveFile &file)
 {
     if (!file.open(QIODevice::WriteOnly))
@@ -198,8 +205,13 @@ static void openTaskOutput(QSaveFile &file)
     }
 }
 
+// заменяем файл только после успешного чтения и записи
 static void finishTaskOutput(QFile &file, QSaveFile &tempFile)
 {
+    if (file.isOpen() && file.error() != QFileDevice::NoError)
+    {
+        throw runtime_error("Не удалось прочитать файл задач");
+    }
     file.close();
     if (!tempFile.commit())
     {
@@ -207,7 +219,8 @@ static void finishTaskOutput(QFile &file, QSaveFile &tempFile)
     }
 }
 
-bool findTask(const QString &fileName, int taskId, int ownerId, Task &task)
+// ищем задачу по id и владельцу
+bool findTask(const QString &fileName, int taskId, int userId, Task &task)
 {
     if (taskId <= 0)
     {
@@ -220,24 +233,29 @@ bool findTask(const QString &fileName, int taskId, int ownerId, Task &task)
     input.setVersion(QDataStream::Qt_6_0);
     while (readTask(input, task))
     {
-        if (task.id == taskId && task.ownerId == ownerId)
+        if (task.id == taskId && task.userId == userId)
         {
             return true;
         }
     }
+    if (file.error() != QFileDevice::NoError)
+    {
+        throw runtime_error("Не удалось прочитать файл задач");
+    }
     return false;
 }
 
-bool podhoditNazvanie(const Task &task, const QString &title)
+// проверяем совпадение части названия
+bool matchTitle(const Task &task, const QString &title)
 {
     return QString::fromStdString(task.title).contains(title, Qt::CaseInsensitive);
 }
 
-// Пока переносим записи во временный файл, находим наибольший ID.
-void saveNewTask(const QString &fileName, int ownerId, Task &newTask)
+// пока переносим записи во временный файл, находим наибольший ID
+void addTask(const QString &fileName, int userId, Task &newTask)
 {
-    proveritZadachu(newTask);
-    if (ownerId <= 0)
+    checkTask(newTask);
+    if (userId <= 0)
     {
         throw runtime_error("Войдите в учётную запись");
     }
@@ -247,8 +265,9 @@ void saveNewTask(const QString &fileName, int ownerId, Task &newTask)
     QSaveFile tempFile(fileName);
     openTaskOutput(tempFile);
 
-    QDataStream input(&file), output(&tempFile);
-    // В существующих файлах использована версия Qt 6.0.
+    QDataStream input(&file);
+    QDataStream output(&tempFile);
+    // в существующих файлах использована версия Qt 6.0
     input.setVersion(QDataStream::Qt_6_0);
     output.setVersion(QDataStream::Qt_6_0);
 
@@ -269,17 +288,18 @@ void saveNewTask(const QString &fileName, int ownerId, Task &newTask)
 
     Task savedTask = newTask;
     savedTask.id = maxId + 1;
-    savedTask.ownerId = ownerId;
+    savedTask.userId = userId;
     writeTask(output, savedTask);
     finishTaskOutput(file, tempFile);
     newTask.id = savedTask.id;
-    newTask.ownerId = savedTask.ownerId;
+    newTask.userId = savedTask.userId;
 }
 
-void saveChanges(const QString &fileName, int ownerId, const Task &changedTask)
+// заменяем одну выбранную запись
+void editTask(const QString &fileName, int userId, const Task &changedTask)
 {
-    proveritZadachu(changedTask);
-    if (changedTask.ownerId != ownerId)
+    checkTask(changedTask);
+    if (changedTask.userId != userId)
     {
         throw runtime_error("Задача не найдена");
     }
@@ -288,7 +308,8 @@ void saveChanges(const QString &fileName, int ownerId, const Task &changedTask)
     openTaskFile(file);
     QSaveFile tempFile(fileName);
     openTaskOutput(tempFile);
-    QDataStream input(&file), output(&tempFile);
+    QDataStream input(&file);
+    QDataStream output(&tempFile);
     input.setVersion(QDataStream::Qt_6_0);
     output.setVersion(QDataStream::Qt_6_0);
 
@@ -296,7 +317,7 @@ void saveChanges(const QString &fileName, int ownerId, const Task &changedTask)
     Task task;
     while (readTask(input, task))
     {
-        if (task.id == changedTask.id && task.ownerId == ownerId)
+        if (task.id == changedTask.id && task.userId == userId)
         {
             task = changedTask;
             changedCount++;
@@ -310,17 +331,19 @@ void saveChanges(const QString &fileName, int ownerId, const Task &changedTask)
     finishTaskOutput(file, tempFile);
 }
 
+// меняем состояние или переносим срок повторяющейся задачи
 void setTaskDone(Task &task, bool done)
 {
-    if (done && !task.done && task.repeatType != 0)
+    if (done && !task.done && task.repeat != 0)
     {
-        perenosDaty(task);
+        moveDeadline(task);
         return;
     }
     task.done = done;
 }
 
-void changeTasks(const QString &fileName, int ownerId, const vector<int> &ids, bool deleteTasks)
+// обрабатываем выбранные id за один проход по файлу
+void changeTasks(const QString &fileName, int userId, const vector<int> &ids, bool deleteTasks)
 {
     if (ids.empty())
     {
@@ -331,27 +354,28 @@ void changeTasks(const QString &fileName, int ownerId, const vector<int> &ids, b
     openTaskFile(file);
     QSaveFile tempFile(fileName);
     openTaskOutput(tempFile);
-    QDataStream input(&file), output(&tempFile);
+    QDataStream input(&file);
+    QDataStream output(&tempFile);
     input.setVersion(QDataStream::Qt_6_0);
     output.setVersion(QDataStream::Qt_6_0);
 
-    map<int, bool> seenById;
+    map<int, bool> selectedTasks;
     for (int id : ids)
     {
-        seenById[id] = false;
+        selectedTasks[id] = false;
     }
 
     Task task;
     while (readTask(input, task))
     {
-        auto selectedId = seenById.find(task.id);
-        if (task.ownerId == ownerId && selectedId != seenById.end())
+        map<int, bool>::iterator selected = selectedTasks.find(task.id);
+        if (task.userId == userId && selected != selectedTasks.end())
         {
-            if (selectedId->second)
+            if (selected->second)
             {
                 throw runtime_error("В файле повторяется задача");
             }
-            selectedId->second = true;
+            selected->second = true;
             if (deleteTasks)
             {
                 continue;
@@ -360,7 +384,7 @@ void changeTasks(const QString &fileName, int ownerId, const vector<int> &ids, b
         }
         writeTask(output, task);
     }
-    for (const auto &entry : seenById)
+    for (const pair<const int, bool> &entry : selectedTasks)
     {
         if (!entry.second)
         {
@@ -370,7 +394,8 @@ void changeTasks(const QString &fileName, int ownerId, const vector<int> &ids, b
     finishTaskOutput(file, tempFile);
 }
 
-void renameCategory(const QString &fileName, int ownerId, const string &oldName, const string &newName)
+// меняем категорию только у задач владельца
+void renameCategory(const QString &fileName, int userId, const string &oldName, const string &newName)
 {
     if (newName.size() > maxCategoryLength)
     {
@@ -385,7 +410,8 @@ void renameCategory(const QString &fileName, int ownerId, const string &oldName,
     openTaskFile(file);
     QSaveFile tempFile(fileName);
     openTaskOutput(tempFile);
-    QDataStream input(&file), output(&tempFile);
+    QDataStream input(&file);
+    QDataStream output(&tempFile);
     input.setVersion(QDataStream::Qt_6_0);
     output.setVersion(QDataStream::Qt_6_0);
 
@@ -393,7 +419,7 @@ void renameCategory(const QString &fileName, int ownerId, const string &oldName,
     Task task;
     while (readTask(input, task))
     {
-        if (task.ownerId == ownerId && task.category == oldName)
+        if (task.userId == userId && task.category == oldName)
         {
             task.category = newName;
             found = true;
@@ -407,7 +433,8 @@ void renameCategory(const QString &fileName, int ownerId, const string &oldName,
     finishTaskOutput(file, tempFile);
 }
 
-QStringList getCategories(const QString &fileName, int ownerId)
+// собираем уникальные названия категорий
+QStringList getCategories(const QString &fileName, int userId)
 {
     QFile file(fileName);
     QStringList names;
@@ -421,7 +448,7 @@ QStringList getCategories(const QString &fileName, int ownerId)
     Task task;
     while (readTask(input, task))
     {
-        if (task.ownerId != ownerId)
+        if (task.userId != userId)
         {
             continue;
         }
@@ -430,6 +457,10 @@ QStringList getCategories(const QString &fileName, int ownerId)
         {
             names.append(name);
         }
+    }
+    if (file.error() != QFileDevice::NoError)
+    {
+        throw runtime_error("Не удалось прочитать файл задач");
     }
     names.sort();
     return names;

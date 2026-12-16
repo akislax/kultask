@@ -20,7 +20,7 @@ struct TaskStatistics
     int priorities[3] = {};
 };
 
-bool sozdatOtchet(const QString &fileName, const QString &completedFile, int ownerId);
-TaskStatistics poschitatZadachi(const QString &fileName, int ownerId);
+bool createReport(const QString &fileName, const QString &completedFile, int userId);
+TaskStatistics countTasks(const QString &fileName, int userId);
 void sortTasks(std::vector<Task> &tasks, int field, bool ascending);
-bool proverkaFiltra(const Task &task, int field, const QString &text, int value, const QDateTime &now);
+bool matchFilter(const Task &task, int field, const QString &text, int value, const QDateTime &now);

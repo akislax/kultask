@@ -1,6 +1,6 @@
 #include "reports.h"
-#include "calendar.h"
-#include "task.h"
+#include "dates.h"
+#include "tasks.h"
 #include <QDataStream>
 #include <QFile>
 #include <QSaveFile>
@@ -9,11 +9,12 @@
 
 using namespace std;
 
-bool sozdatOtchet(const QString &fileName, const QString &completedFile, int ownerId)
+// заменяем выборку текущего пользователя во втором файле
+bool createReport(const QString &fileName, const QString &completedFile, int userId)
 {
-    QFile tasks(fileName);
+    QFile tasksFile(fileName);
     QFile oldReportFile(completedFile);
-    openTaskFile(tasks);
+    openTaskFile(tasksFile);
     const bool hasOldReport = openTaskFile(oldReportFile, true);
 
     QSaveFile tempFile(completedFile);
@@ -22,7 +23,7 @@ bool sozdatOtchet(const QString &fileName, const QString &completedFile, int own
         throw runtime_error("Не удалось сохранить выполненные задачи");
     }
 
-    QDataStream taskInput(&tasks);
+    QDataStream taskInput(&tasksFile);
     QDataStream reportInput(&oldReportFile);
     QDataStream output(&tempFile);
     taskInput.setVersion(QDataStream::Qt_6_0);
@@ -31,7 +32,7 @@ bool sozdatOtchet(const QString &fileName, const QString &completedFile, int own
     Task task;
     while (hasOldReport && readTask(reportInput, task))
     {
-        if (task.ownerId != ownerId)
+        if (task.userId != userId)
         {
             writeTask(output, task);
         }
@@ -40,19 +41,20 @@ bool sozdatOtchet(const QString &fileName, const QString &completedFile, int own
     bool hasDoneTasks = false;
     while (readTask(taskInput, task))
     {
-        if (task.ownerId == ownerId && task.done)
+        if (task.userId == userId && task.done)
         {
             writeTask(output, task);
             hasDoneTasks = true;
         }
     }
 
-    if (tasks.error() != QFileDevice::NoError ||
-        (hasOldReport && oldReportFile.error() != QFileDevice::NoError))
+    bool tasksReadError = tasksFile.error() != QFileDevice::NoError;
+    bool reportReadError = hasOldReport && oldReportFile.error() != QFileDevice::NoError;
+    if (tasksReadError || reportReadError)
     {
         throw runtime_error("Не удалось прочитать файл задач");
     }
-    tasks.close();
+    tasksFile.close();
     oldReportFile.close();
     if (!tempFile.commit())
     {
@@ -61,7 +63,8 @@ bool sozdatOtchet(const QString &fileName, const QString &completedFile, int own
     return hasDoneTasks;
 }
 
-TaskStatistics poschitatZadachi(const QString &fileName, int ownerId)
+// считаем показатели по задачам владельца
+TaskStatistics countTasks(const QString &fileName, int userId)
 {
     TaskStatistics stats;
     QFile file(fileName);
@@ -73,7 +76,7 @@ TaskStatistics poschitatZadachi(const QString &fileName, int ownerId)
     Task task;
     while (readTask(input, task))
     {
-        if (task.ownerId != ownerId)
+        if (task.userId != userId)
         {
             continue;
         }
@@ -84,15 +87,15 @@ TaskStatistics poschitatZadachi(const QString &fileName, int ownerId)
         {
             stats.done++;
         }
-        if (naSegodnya(task, now))
+        if (isToday(task, now))
         {
             stats.today++;
         }
-        if (predstoyashaya(task, now))
+        if (isUpcoming(task, now))
         {
             stats.upcoming++;
         }
-        if (prosrochena(task, now))
+        if (isOverdue(task, now))
         {
             stats.overdue++;
         }
@@ -104,6 +107,7 @@ TaskStatistics poschitatZadachi(const QString &fileName, int ownerId)
     return stats;
 }
 
+// упорядочиваем только результаты для показа
 void sortTasks(vector<Task> &tasks, int field, bool ascending)
 {
     if (field != 1 && field != 2)
@@ -112,29 +116,30 @@ void sortTasks(vector<Task> &tasks, int field, bool ascending)
     }
     if (field == 1)
     {
-        stable_sort(tasks.begin(), tasks.end(), [ascending](const Task &a, const Task &b)
+        stable_sort(tasks.begin(), tasks.end(), [ascending](const Task &first, const Task &second)
         {
             if (ascending)
             {
-                return a.priority < b.priority;
+                return first.priority < second.priority;
             }
-            return a.priority > b.priority;
+            return first.priority > second.priority;
         });
         return;
     }
-    stable_sort(tasks.begin(), tasks.end(), [ascending](const Task &a, const Task &b)
+    stable_sort(tasks.begin(), tasks.end(), [ascending](const Task &first, const Task &second)
     {
-        QDateTime deadlineA = srokZadachi(a);
-        QDateTime deadlineB = srokZadachi(b);
+        QDateTime firstDeadline = taskDeadline(first);
+        QDateTime secondDeadline = taskDeadline(second);
         if (ascending)
         {
-            return deadlineA < deadlineB;
+            return firstDeadline < secondDeadline;
         }
-        return deadlineA > deadlineB;
+        return firstDeadline > secondDeadline;
     });
 }
 
-bool proverkaFiltra(const Task &task, int field, const QString &text, int value, const QDateTime &now)
+// проверяем соответствие выбранному фильтру
+bool matchFilter(const Task &task, int field, const QString &text, int value, const QDateTime &now)
 {
     if (field == ByCategory)
     {
@@ -161,15 +166,15 @@ bool proverkaFiltra(const Task &task, int field, const QString &text, int value,
     }
     if (field == Today)
     {
-        return naSegodnya(task, now);
+        return isToday(task, now);
     }
     if (field == Upcoming)
     {
-        return predstoyashaya(task, now);
+        return isUpcoming(task, now);
     }
     if (field == Overdue)
     {
-        return prosrochena(task, now);
+        return isOverdue(task, now);
     }
     return true;
 }
