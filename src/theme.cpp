@@ -11,7 +11,6 @@ const QColor dangerTint("#472E34");
 const QColor upcomingTint("#365475");
 const Qt::WindowFlags mainWindowFlags = Qt::Window | Qt::WindowTitleHint | Qt::WindowSystemMenuHint | Qt::WindowMinimizeButtonHint | Qt::WindowCloseButtonHint;
 
-// настраиваем цвета, шрифт и оформление приложения
 void applyTheme(QApplication &app)
 {
     app.setStyle("Fusion");

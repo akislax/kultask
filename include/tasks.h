@@ -1,11 +1,7 @@
 #pragma once
-#include <QString>
-#include <QStringList>
+#include <libpq-fe.h>
 #include <string>
 #include <vector>
-
-class QFile;
-class QDataStream;
 
 class Task
 {
@@ -26,18 +22,13 @@ public:
     std::vector<std::string> tags;
 };
 
-bool openTaskFile(QFile &file, bool missingOk = false);
-std::string readText(QDataStream &input, unsigned int maxLength);
-void writeText(QDataStream &output, const std::string &text);
-bool validText(const std::string &text, unsigned int maxLength);
-bool readTask(QDataStream &input, Task &task);
-void writeTask(QDataStream &output, const Task &task);
-bool findTask(const QString &fileName, int taskId, int userId, Task &task);
-bool matchTitle(const Task &task, const QString &title);
-void addTask(const QString &fileName, int userId, Task &newTask);
-void editTask(const QString &fileName, int userId, const Task &changedTask);
-void changeTasks(const QString &fileName, int userId, const std::vector<int> &ids, bool deleteTasks);
-void renameCategory(const QString &fileName, int userId, const std::string &oldName, const std::string &newName);
-QStringList getCategories(const QString &fileName, int userId);
+std::vector<Task> getTasks(PGconn *db, int userId, bool completedOnly = false);
+std::vector<Task> searchTasks(PGconn *db, int userId, const std::string &title, bool byTag, const std::string &tag);
+bool findTask(PGconn *db, int taskId, int userId, Task &task);
+void addTask(PGconn *db, int userId, Task &newTask);
+void editTask(PGconn *db, int userId, const Task &changedTask);
+void changeTasks(PGconn *db, int userId, const std::vector<int> &ids, bool deleteTasks);
+void renameCategory(PGconn *db, int userId, const std::string &oldName, const std::string &newName);
+std::vector<std::string> getCategories(PGconn *db, int userId);
 void checkTask(const Task &task);
 void setTaskDone(Task &task, bool done);

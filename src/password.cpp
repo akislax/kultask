@@ -2,7 +2,6 @@
 #include <sodium.h>
 #include <stdexcept>
 
-// подготавливаем библиотеку хеширования
 void initHash()
 {
     if (sodium_init() < 0)
@@ -11,7 +10,6 @@ void initHash()
     }
 }
 
-// получаем хеш с солью и параметрами Argon2id
 std::string hashPassword(const std::string &password)
 {
     std::string hash(crypto_pwhash_STRBYTES, '\0');
@@ -25,7 +23,6 @@ std::string hashPassword(const std::string &password)
     return std::string(hash.data());
 }
 
-// сравниваем введённый пароль с сохранённым хешем
 bool verifyPassword(const std::string &password, const std::string &hash)
 {
     return crypto_pwhash_str_verify(hash.data(), password.data(), password.size()) == 0;

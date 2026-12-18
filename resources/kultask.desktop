@@ -1,0 +1,8 @@
+[Desktop Entry]
+Name=Kultask
+Exec=/usr/bin/kultask
+Icon=kultask
+Type=Application
+Categories=Office;
+Terminal=false
+StartupWMClass=Kultask

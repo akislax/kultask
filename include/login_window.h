@@ -1,10 +1,11 @@
 #pragma once
 #include <QDialog>
 #include <QLineEdit>
+#include <libpq-fe.h>
 
 class LoginForm : public QDialog
 {
-    const QString usersFile;
+    PGconn *db;
     bool registration;
     QLineEdit login, password;
 
@@ -12,11 +13,11 @@ public:
     int userId = 0;
     QString loginName;
 
-    LoginForm(QWidget *parent, bool isRegistration, const QString &fileName);
+    LoginForm(QWidget *parent, bool isRegistration, PGconn *connection);
 
 private:
     void submitForm();
     void openRegistration();
 };
 
-void showLogin(const QString &dataDir);
+void showLogin(PGconn *db);

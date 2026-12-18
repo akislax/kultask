@@ -1,19 +1,24 @@
 #pragma once
-#include <QString>
+#include <libpq-fe.h>
+#include <memory>
 #include <string>
+#include <vector>
 
 class User
 {
 public:
-    int id = 0; // id учётной записи
+    int id = 0;
     std::string login;
     std::string passwordHash;
 };
 
-void registerUser(const QString &fileName, const std::string &login, const std::string &password);
-int loginUser(const QString &fileName, const std::string &login, const std::string &password);
-void changeLogin(const QString &fileName, int userId, const std::string &newLogin);
-void changePassword(const QString &fileName, int userId, const std::string &password, const std::string &newPassword);
-void deleteUser(const QString &usersFile, const QString &tasksFile, const QString &completedFile, int userId, const std::string &password);
-bool hasPendingUserDeletion(const QString &dataPath);
-void recoverUserDeletion(const QString &dataPath);
+// результат запроса освобождается автоматически через PQclear
+using QueryResult = std::unique_ptr<PGresult, decltype(&PQclear)>;
+
+QueryResult runQuery(PGconn *db, const std::string &sql, const std::vector<std::string> &params = {}, ExecStatusType expected = PGRES_TUPLES_OK);
+bool validText(const std::string &text, unsigned int maxLength);
+void registerUser(PGconn *db, const std::string &login, const std::string &password);
+int loginUser(PGconn *db, const std::string &login, const std::string &password);
+void changeLogin(PGconn *db, int userId, const std::string &newLogin);
+void changePassword(PGconn *db, int userId, const std::string &password, const std::string &newPassword);
+void deleteUser(PGconn *db, int userId, const std::string &password);

@@ -1,10 +1,10 @@
 #include "task_form.h"
-#include "dates.h"
 #include "theme.h"
 #include <QFormLayout>
 #include <QMessageBox>
 #include <QPushButton>
 #include <exception>
+#include <stdexcept>
 
 using namespace std;
 
@@ -12,8 +12,7 @@ const QStringList priorities = {"Низкий", "Средний", "Высоки�
 const QStringList statuses = {"Не выполнена", "Выполнена"};
 const QStringList repeats = {"Без повторения", "Каждый день", "Каждую неделю", "Каждый месяц", "Каждый год"};
 
-// создаём форму с полями новой или существующей задачи
-TaskForm::TaskForm(QWidget *parent, Task &currentTask, const QStringList &categories)
+TaskForm::TaskForm(QWidget *parent, Task &currentTask, const vector<string> &categories)
     : QDialog(parent), task(currentTask)
 {
     const bool isNewTask = task.id == 0;
@@ -32,7 +31,10 @@ TaskForm::TaskForm(QWidget *parent, Task &currentTask, const QStringList &catego
     category.setEditable(true);
     category.setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
     category.setMinimumContentsLength(22);
-    category.addItems(categories);
+    for (const string &name : categories)
+    {
+        category.addItem(QString::fromStdString(name));
+    }
     category.setCurrentText(QString::fromStdString(task.category));
     priority.addItems(priorities);
     priority.setCurrentIndex(task.priority - 1);
@@ -57,17 +59,24 @@ TaskForm::TaskForm(QWidget *parent, Task &currentTask, const QStringList &catego
     }
     else
     {
-        date.setDate(taskDate(task));
+        date.setDate(QDate(task.year, task.month, task.day));
         time.setTime(QTime(task.hour, task.minute));
     }
 
     QStringList tagList;
     for (const string &tag : task.tags)
     {
-        tagList.append(QString::fromStdString(tag));
+        QString text = QString::fromStdString(tag);
+        if (text.contains(',') || text.contains('"') || text != text.trimmed())
+        {
+            text.replace("\"", "\"\"");
+            text = '"' + text + '"';
+        }
+        tagList.append(text);
     }
     tags.setText(tagList.join(", "));
     tags.setPlaceholderText("Через запятую");
+    tags.setToolTip("Тег с запятой заключите в кавычки. Кавычку внутри такого тега запишите дважды.");
 
     QPushButton *save = new QPushButton("Сохранить");
     save->setProperty("buttonRole", "primary");
@@ -91,7 +100,6 @@ TaskForm::TaskForm(QWidget *parent, Task &currentTask, const QStringList &catego
     connect(cancel, &QPushButton::clicked, this, &QDialog::reject);
 }
 
-// проверяем введённые данные и принимаем форму
 void TaskForm::saveTask()
 {
     try
@@ -112,13 +120,62 @@ void TaskForm::saveTask()
         updated.tags.clear();
 
         QStringList tagList;
-        for (const QString &part : tags.text().split(','))
+        QString text = tags.text();
+        QString part;
+        bool quoted = false;
+        bool wasQuoted = false;
+        for (int i = 0; i <= text.size(); i++)
         {
-            const QString tag = part.trimmed();
-            if (!tag.isEmpty() && !tagList.contains(tag, Qt::CaseInsensitive))
+            if (i == text.size() || (text[i] == ',' && !quoted))
             {
-                tagList.append(tag);
-                updated.tags.push_back(tag.toStdString());
+                if (quoted)
+                {
+                    throw runtime_error("Закройте кавычки в теге");
+                }
+                QString tag = part;
+                if (!wasQuoted)
+                {
+                    tag = part.trimmed();
+                }
+                if (!tag.isEmpty() && !tagList.contains(tag, Qt::CaseInsensitive))
+                {
+                    tagList.append(tag);
+                    updated.tags.push_back(tag.toStdString());
+                }
+                part.clear();
+                wasQuoted = false;
+                continue;
+            }
+
+            QChar symbol = text[i];
+            if (quoted && symbol == '"')
+            {
+                if (i + 1 < text.size() && text[i + 1] == '"')
+                {
+                    part += '"';
+                    i++;
+                }
+                else
+                {
+                    quoted = false;
+                }
+            }
+            else if (!wasQuoted && symbol == '"' && part.trimmed().isEmpty())
+            {
+                part.clear();
+                quoted = true;
+                wasQuoted = true;
+            }
+            else if (wasQuoted && !quoted)
+            {
+                if (!symbol.isSpace())
+                {
+                    throw runtime_error("После кавычек поставьте запятую");
+                }
+            }
+            else
+            {
+                part += symbol;
             }
         }
 

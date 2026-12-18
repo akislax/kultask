@@ -1,11 +1,13 @@
 #pragma once
-#include <QDateTime>
+#include <ctime>
 
 class Task;
 
-QDate taskDate(const Task &task);
-QDateTime taskDeadline(const Task &task);
-bool isToday(const Task &task, const QDateTime &now);
-bool isUpcoming(const Task &task, const QDateTime &now);
-bool isOverdue(const Task &task, const QDateTime &now);
+std::tm currentDateTime();
+int taskDate(const Task &task);
+long long taskDeadline(const Task &task);
+bool validDate(const Task &task);
+bool isToday(const Task &task, const std::tm &now);
+bool isUpcoming(const Task &task, const std::tm &now);
+bool isOverdue(const Task &task, const std::tm &now);
 void moveDeadline(Task &task);

@@ -6,10 +6,8 @@
 #include "task_form.h"
 #include "theme.h"
 #include <QBrush>
-#include <QDataStream>
-#include <QDir>
-#include <QFile>
-#include <QFileInfo>
+#include <QDateTime>
+#include <QTimeZone>
 #include <QFormLayout>
 #include <QHeaderView>
 #include <QHBoxLayout>
@@ -26,11 +24,10 @@
 
 using namespace std;
 
-// настраиваем столбцы и выделение строк
 static void setupTable(QTableWidget &table)
 {
-    table.setColumnCount(9);
-    table.setHorizontalHeaderLabels({"ID", "Название", "Категория", "Приоритет", "Срок", "Состояние", "Повторение", "Теги", "Описание"});
+    table.setColumnCount(8);
+    table.setHorizontalHeaderLabels({"Название", "Категория", "Приоритет", "Срок", "Состояние", "Повторение", "Теги", "Описание"});
     table.setSelectionBehavior(QAbstractItemView::SelectRows);
     table.setEditTriggers(QAbstractItemView::NoEditTriggers);
     table.setAlternatingRowColors(true);
@@ -38,20 +35,17 @@ static void setupTable(QTableWidget &table)
     table.verticalHeader()->setMinimumSectionSize(34);
     table.verticalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
     table.horizontalHeader()->setStretchLastSection(true);
-    table.setColumnWidth(0, 55);
-    table.setColumnWidth(1, 170);
-    table.setColumnWidth(2, 115);
-    table.setColumnWidth(3, 105);
+    table.setColumnWidth(0, 170);
+    table.setColumnWidth(1, 115);
+    table.setColumnWidth(2, 105);
+    table.setColumnWidth(3, 145);
     table.setColumnWidth(4, 145);
     table.setColumnWidth(5, 145);
-    table.setColumnWidth(6, 145);
-    table.setColumnWidth(7, 160);
-    table.setColumnWidth(8, 150);
-    table.setColumnHidden(0, true);
+    table.setColumnWidth(6, 160);
+    table.setColumnWidth(7, 150);
     table.verticalHeader()->show();
 }
 
-// показываем поля одной задачи и выделяем состояние
 static void addTaskRow(QTableWidget &table, const Task &task)
 {
     QStringList tags;
@@ -62,11 +56,10 @@ static void addTaskRow(QTableWidget &table, const Task &task)
 
     const int priorityIndex = task.priority - 1;
     const QStringList cells = {
-        QString::number(task.id),
         QString::fromStdString(task.title),
         QString::fromStdString(task.category),
         priorities[priorityIndex],
-        taskDeadline(task).toString("dd.MM.yyyy HH:mm"),
+        QDate(task.year, task.month, task.day).toString("dd.MM.yyyy") + " " + QTime(task.hour, task.minute).toString("HH:mm"),
         statuses[task.done],
         repeats[task.repeat],
         tags.join(", "),
@@ -78,29 +71,28 @@ static void addTaskRow(QTableWidget &table, const Task &task)
     {
         QTableWidgetItem *item = new QTableWidgetItem(cells[column]);
         item->setToolTip(cells[column]);
+        if (column == 0)
+        {
+            item->setData(Qt::UserRole, task.id);
+        }
         table.setItem(row, column, item);
     }
 
     const QColor priorityColors[] = {successTint, warningTint, dangerTint};
-    table.item(row, 3)->setBackground(QBrush(priorityColors[priorityIndex]));
+    table.item(row, 2)->setBackground(QBrush(priorityColors[priorityIndex]));
     if (task.done)
     {
-        table.item(row, 5)->setBackground(QBrush(successTint));
+        table.item(row, 4)->setBackground(QBrush(successTint));
     }
-    else if (isOverdue(task, QDateTime::currentDateTime()))
+    else if (isOverdue(task, currentDateTime()))
     {
-        table.item(row, 4)->setBackground(QBrush(dangerTint));
+        table.item(row, 3)->setBackground(QBrush(dangerTint));
     }
 }
 
-// создаём вкладки и кнопки выхода
-TasksWindow::TasksWindow(const QString &dataDir, const QString &login, int currentUserId)
-    : QDialog(nullptr, mainWindowFlags), userId(currentUserId), loginName(login)
+TasksWindow::TasksWindow(PGconn *connection, const QString &login, int currentUserId)
+    : QDialog(nullptr, mainWindowFlags), db(connection), userId(currentUserId), loginName(login)
 {
-    QDir dir(dataDir);
-    fileName = dir.filePath("tasks.dat");
-    completedFile = dir.filePath("completed.dat");
-    usersFile = dir.filePath("users.dat");
     setWindowTitle("Kultask — " + loginName);
     resize(1080, 660);
     message.setTextFormat(Qt::PlainText);
@@ -142,7 +134,6 @@ TasksWindow::TasksWindow(const QString &dataDir, const QString &login, int curre
     showTasks("");
 }
 
-// создаём список задач, поиск, фильтры и команды
 void TasksWindow::addTasksTab()
 {
     QWidget *page = new QWidget;
@@ -161,7 +152,7 @@ void TasksWindow::addTasksTab()
 
     filterField.addItems({"Все задачи", "Категория", "Тег", "Приоритет", "Состояние", "На сегодня", "Предстоящие", "Просроченные"});
     filterValue.setEnabled(false);
-    sortField.addItems({"По порядку в файле", "По приоритету", "По сроку"});
+    sortField.addItems({"По порядку добавления", "По приоритету", "По сроку"});
     sortDirection.addItems({"По возрастанию", "По убыванию"});
     QHBoxLayout *view = new QHBoxLayout;
     view->addWidget(new QLabel("Фильтр"));
@@ -217,7 +208,6 @@ void TasksWindow::addTasksTab()
     tabs.addTab(page, "Задачи");
 }
 
-// создаём календарь и список задач на день
 void TasksWindow::addCalendarTab()
 {
     QWidget *page = new QWidget;
@@ -259,27 +249,15 @@ void TasksWindow::addCalendarTab()
     tabs.addTab(page, "Календарь");
 }
 
-// создаём вкладку второго файла
 void TasksWindow::addCompletedTab()
 {
     QWidget *page = new QWidget;
     QVBoxLayout *layout = new QVBoxLayout(page);
-    QPushButton *save = new QPushButton("Сформировать второй файл");
-    save->setProperty("buttonRole", "primary");
-    QPushButton *open = new QPushButton("Просмотреть второй файл");
-    QHBoxLayout *buttons = new QHBoxLayout;
-    buttons->addWidget(save);
-    buttons->addWidget(open);
-    buttons->addStretch();
-    layout->addLayout(buttons);
     layout->addWidget(&completedTable, 1);
     layout->addWidget(&completedMessage);
-    connect(save, &QPushButton::clicked, this, &TasksWindow::saveCompleted);
-    connect(open, &QPushButton::clicked, this, [this] { showCompleted(""); });
     tabs.addTab(page, "Выполненные");
 }
 
-// создаём область статистики
 void TasksWindow::addStatisticsTab()
 {
     QWidget *page = new QWidget;
@@ -294,7 +272,6 @@ void TasksWindow::addStatisticsTab()
     tabs.addTab(page, "Статистика");
 }
 
-// создаём команды настройки учётной записи
 void TasksWindow::addAccountTab()
 {
     QWidget *page = new QWidget;
@@ -317,7 +294,6 @@ void TasksWindow::addAccountTab()
     tabs.addTab(page, "Учётная запись");
 }
 
-// настраиваем поле значения выбранного фильтра
 void TasksWindow::chooseFilter(int field)
 {
     filterValue.clear();
@@ -343,7 +319,6 @@ void TasksWindow::chooseFilter(int field)
     }
 }
 
-// обновляем данные при переходе на вкладку
 void TasksWindow::changeTab(int tab)
 {
     currentDateLabel.setText(QDate::currentDate().toString("dd.MM.yyyy"));
@@ -351,13 +326,16 @@ void TasksWindow::changeTab(int tab)
     {
         showCalendar();
     }
+    else if (tab == CompletedTab)
+    {
+        showCompleted();
+    }
     else if (tab == StatisticsTab)
     {
         showStatistics();
     }
 }
 
-// сбрасываем поиск, фильтр и сортировку
 void TasksWindow::resetView()
 {
     searchInput.clear();
@@ -367,7 +345,6 @@ void TasksWindow::resetView()
     showTasks("");
 }
 
-// читаем и показываем только подходящие задачи владельца
 void TasksWindow::showTasks(QString result)
 {
     QString details;
@@ -375,60 +352,24 @@ void TasksWindow::showTasks(QString result)
     try
     {
         const QString query = searchInput.text().trimmed();
-        const QString filterText = filterValue.currentText().trimmed();
+        const string filterText = filterValue.currentText().trimmed().toStdString();
         const int filter = filterField.currentIndex();
         const int value = filterValue.currentIndex();
         const int sortBy = sortField.currentIndex();
-        const QDateTime now = QDateTime::currentDateTime();
-        Task task;
-
-        QFile file(fileName);
-        openTaskFile(file);
-        QDataStream input(&file);
-        input.setVersion(QDataStream::Qt_6_0);
-        vector<Task> sortedTasks;
-        bool hasOwnTasks = false;
-        while (readTask(input, task))
+        const tm now = currentDateTime();
+        vector<Task> tasks = searchTasks(db, userId, query.toStdString(), filter == ByTag, filterText);
+        sortTasks(tasks, sortBy, sortDirection.currentIndex() == 0);
+        for (const Task &task : tasks)
         {
-            if (task.userId != userId)
-            {
-                continue;
-            }
-            hasOwnTasks = true;
-            if (!query.isEmpty() && !matchTitle(task, query))
-            {
-                continue;
-            }
-            if (!matchFilter(task, filter, filterText, value, now))
-            {
-                continue;
-            }
-            if (sortBy == 0)
+            if (matchFilter(task, filter, filterText, value, now))
             {
                 addTaskRow(table, task);
-            }
-            else
-            {
-                // запоминаем только подходящие записи для сортировки вывода
-                sortedTasks.push_back(task);
-            }
-        }
-        if (file.error() != QFileDevice::NoError)
-        {
-            throw runtime_error("Не удалось прочитать файл задач");
-        }
-        if (sortBy != 0)
-        {
-            sortTasks(sortedTasks, sortBy, sortDirection.currentIndex() == 0);
-            for (const Task &sortedTask : sortedTasks)
-            {
-                addTaskRow(table, sortedTask);
             }
         }
 
         if (table.rowCount() == 0)
         {
-            if (!hasOwnTasks)
+            if (getTasks(db, userId).empty())
             {
                 details = "Список задач пуст";
             }
@@ -456,7 +397,6 @@ void TasksWindow::showTasks(QString result)
     updateTaskButtons();
 }
 
-// разрешаем команды по числу выбранных строк
 void TasksWindow::updateTaskButtons()
 {
     const int selectedCount = table.selectionModel()->selectedRows(0).size();
@@ -469,19 +409,18 @@ void TasksWindow::updateTaskButtons()
     actions.button(Remove)->setEnabled(hasSelection);
 }
 
-// открываем форму добавления и сохраняем задачу
 void TasksWindow::addTaskFromForm()
 {
     try
     {
         Task task;
-        TaskForm form(this, task, getCategories(fileName, userId));
+        TaskForm form(this, task, getCategories(db, userId));
         if (form.exec() != QDialog::Accepted)
         {
             message.setText("Операция отменена");
             return;
         }
-        addTask(fileName, userId, task);
+        addTask(db, userId, task);
         showTasks("Задача добавлена");
     }
     catch (const exception &error)
@@ -490,7 +429,6 @@ void TasksWindow::addTaskFromForm()
     }
 }
 
-// обрабатываем выбранные задачи согласно команде
 void TasksWindow::handleTaskAction(int action)
 {
     if (action == Add)
@@ -504,7 +442,7 @@ void TasksWindow::handleTaskAction(int action)
         vector<int> ids;
         for (const QModelIndex &row : table.selectionModel()->selectedRows(0))
         {
-            ids.push_back(table.item(row.row(), 0)->text().toInt());
+            ids.push_back(table.item(row.row(), 0)->data(Qt::UserRole).toInt());
         }
         if (ids.empty())
         {
@@ -525,13 +463,13 @@ void TasksWindow::handleTaskAction(int action)
                 message.setText("Операция отменена");
                 return;
             }
-            changeTasks(fileName, userId, ids, true);
+            changeTasks(db, userId, ids, true);
             showTasks(ids.size() == 1 ? "Задача удалена" : "Задачи удалены");
             return;
         }
         if (action == CompleteSelected)
         {
-            changeTasks(fileName, userId, ids, false);
+            changeTasks(db, userId, ids, false);
             showTasks("Выбранные задачи обработаны");
             return;
         }
@@ -542,7 +480,7 @@ void TasksWindow::handleTaskAction(int action)
             return;
         }
         Task task;
-        if (!findTask(fileName, ids.front(), userId, task))
+        if (!findTask(db, ids.front(), userId, task))
         {
             showTasks("");
             message.setText("Задача не найдена");
@@ -551,7 +489,7 @@ void TasksWindow::handleTaskAction(int action)
 
         if (action == Edit)
         {
-            TaskForm form(this, task, getCategories(fileName, userId));
+            TaskForm form(this, task, getCategories(db, userId));
             if (form.exec() != QDialog::Accepted)
             {
                 message.setText("Операция отменена");
@@ -561,7 +499,7 @@ void TasksWindow::handleTaskAction(int action)
 
         if (action == Copy)
         {
-            addTask(fileName, userId, task);
+            addTask(db, userId, task);
             showTasks("Создана копия задачи");
             return;
         }
@@ -569,7 +507,7 @@ void TasksWindow::handleTaskAction(int action)
         {
             setTaskDone(task, !task.done);
         }
-        editTask(fileName, userId, task);
+        editTask(db, userId, task);
         showTasks(action == Edit ? "Задача изменена" : "Состояние задачи обновлено");
     }
     catch (const exception &error)
@@ -578,13 +516,12 @@ void TasksWindow::handleTaskAction(int action)
     }
 }
 
-// запрашиваем новое название категории
 void TasksWindow::renameTaskCategory()
 {
     try
     {
-        const QStringList categories = getCategories(fileName, userId);
-        if (categories.isEmpty())
+        const vector<string> categories = getCategories(db, userId);
+        if (categories.empty())
         {
             message.setText("Категорий пока нет");
             return;
@@ -595,7 +532,10 @@ void TasksWindow::renameTaskCategory()
         QComboBox oldName;
         oldName.setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
         oldName.setMinimumContentsLength(22);
-        oldName.addItems(categories);
+        for (const string &name : categories)
+        {
+            oldName.addItem(QString::fromStdString(name));
+        }
         QLineEdit newName;
         QPushButton *save = new QPushButton("Сохранить");
         save->setProperty("buttonRole", "primary");
@@ -613,7 +553,7 @@ void TasksWindow::renameTaskCategory()
             {
                 string oldCategory = oldName.currentText().toStdString();
                 string newCategory = newName.text().trimmed().toStdString();
-                renameCategory(fileName, userId, oldCategory, newCategory);
+                renameCategory(db, userId, oldCategory, newCategory);
                 showTasks("Категория переименована");
                 return;
             }
@@ -629,33 +569,22 @@ void TasksWindow::renameTaskCategory()
     }
 }
 
-// показываем личные задачи по датам и ближайший срок
 void TasksWindow::showCalendar()
 {
     const QDate date = calendar.selectedDate();
-    const QDateTime now = QDateTime::currentDateTime();
     QDateTime nearestDeadline;
     QString nearestTitle;
     calendar.setDateTextFormat(QDate(), QTextCharFormat());
     calendarList.clear();
     calendarMessage.clear();
-    currentDateLabel.setText(now.date().toString("dd.MM.yyyy"));
+    currentDateLabel.setText(QDate::currentDate().toString("dd.MM.yyyy"));
 
     try
     {
-        QFile file(fileName);
-        openTaskFile(file);
-        QDataStream input(&file);
-        input.setVersion(QDataStream::Qt_6_0);
-        Task task;
-        while (readTask(input, task))
+        const tm now = currentDateTime();
+        for (const Task &task : getTasks(db, userId))
         {
-            if (task.userId != userId)
-            {
-                continue;
-            }
-
-            QDate day = taskDate(task);
+            QDate day(task.year, task.month, task.day);
             bool overdue = isOverdue(task, now);
             QColor color = upcomingTint;
             if (task.done)
@@ -690,7 +619,7 @@ void TasksWindow::showCalendar()
             {
                 continue;
             }
-            QDateTime deadline = taskDeadline(task);
+            QDateTime deadline(day, QTime(task.hour, task.minute), QTimeZone::utc());
             if (!nearestDeadline.isValid() || deadline < nearestDeadline)
             {
                 nearestDeadline = deadline;
@@ -698,10 +627,6 @@ void TasksWindow::showCalendar()
             }
         }
 
-        if (file.error() != QFileDevice::NoError)
-        {
-            throw runtime_error("Не удалось прочитать файл задач");
-        }
         calendarCount.setText(date.toString("dd.MM.yyyy") + " — задач: " + QString::number(calendarList.count()));
         if (nearestDeadline.isValid())
         {
@@ -722,31 +647,17 @@ void TasksWindow::showCalendar()
     }
 }
 
-// читаем второй файл заново и показываем выборку владельца
-void TasksWindow::showCompleted(const QString &result)
+void TasksWindow::showCompleted()
 {
     completedTable.setRowCount(0);
+    completedMessage.clear();
     try
     {
-        QFile file(completedFile);
-        bool hasCompleted = openTaskFile(file, true);
-        QDataStream input(&file);
-        input.setVersion(QDataStream::Qt_6_0);
-        Task task;
-        while (hasCompleted && readTask(input, task))
+        for (const Task &task : getTasks(db, userId, true))
         {
-            if (task.userId == userId && task.done)
-            {
-                addTaskRow(completedTable, task);
-            }
+            addTaskRow(completedTable, task);
         }
-
-        if (hasCompleted && file.error() != QFileDevice::NoError)
-        {
-            throw runtime_error("Не удалось прочитать файл выполненных задач");
-        }
-        completedMessage.setText(result);
-        if (result.isEmpty() && completedTable.rowCount() == 0)
+        if (completedTable.rowCount() == 0)
         {
             completedMessage.setText("Выполненных задач нет");
         }
@@ -758,33 +669,11 @@ void TasksWindow::showCompleted(const QString &result)
     }
 }
 
-// формируем второй файл и обновляем его просмотр
-void TasksWindow::saveCompleted()
-{
-    try
-    {
-        const bool hasDoneTasks = createReport(fileName, completedFile, userId);
-        if (hasDoneTasks)
-        {
-            showCompleted("Второй файл сформирован");
-        }
-        else
-        {
-            showCompleted("Выполненных задач нет. Второй файл обновлён");
-        }
-    }
-    catch (const exception &error)
-    {
-        QMessageBox::warning(this, "Ошибка", QString::fromUtf8(error.what()));
-    }
-}
-
-// выводим рассчитанные показатели
 void TasksWindow::showStatistics()
 {
     try
     {
-        TaskStatistics stats = countTasks(fileName, userId);
+        TaskStatistics stats = countTasks(db, userId);
         QString text = "Всего задач: " + QString::number(stats.total) + "\n";
         text += "Выполнено: " + QString::number(stats.done) + "\n";
         text += "Не выполнено: " + QString::number(stats.total - stats.done) + "\n";
@@ -821,7 +710,6 @@ void TasksWindow::showStatistics()
     }
 }
 
-// запрашиваем новый логин
 void TasksWindow::editLogin()
 {
     QInputDialog dialog(this);
@@ -835,7 +723,7 @@ void TasksWindow::editLogin()
         try
         {
             const QString newLogin = dialog.textValue().trimmed();
-            changeLogin(usersFile, userId, newLogin.toStdString());
+            changeLogin(db, userId, newLogin.toStdString());
             loginName = newLogin;
             setWindowTitle("Kultask — " + loginName);
             accountLogin.setText("Логин: " + loginName);
@@ -849,7 +737,6 @@ void TasksWindow::editLogin()
     }
 }
 
-// запрашиваем текущий и новый пароли
 void TasksWindow::editPassword()
 {
     QDialog dialog(this);
@@ -875,7 +762,7 @@ void TasksWindow::editPassword()
         {
             string currentPassword = password.text().toStdString();
             string changedPassword = newPassword.text().toStdString();
-            changePassword(usersFile, userId, currentPassword, changedPassword);
+            changePassword(db, userId, currentPassword, changedPassword);
             QMessageBox::information(this, "Учётная запись", "Пароль изменён");
             return;
         }
@@ -886,7 +773,6 @@ void TasksWindow::editPassword()
     }
 }
 
-// запрашиваем подтверждение и пароль перед удалением
 void TasksWindow::deleteAccount()
 {
     QDialog dialog(this);
@@ -916,15 +802,11 @@ void TasksWindow::deleteAccount()
 
     try
     {
-        deleteUser(usersFile, fileName, completedFile, userId, password.text().toStdString());
+        deleteUser(db, userId, password.text().toStdString());
         accept();
     }
     catch (const exception &error)
     {
         QMessageBox::warning(this, "Учётная запись не удалена", QString::fromUtf8(error.what()));
-        if (hasPendingUserDeletion(QFileInfo(usersFile).absolutePath()))
-        {
-            reject();
-        }
     }
 }

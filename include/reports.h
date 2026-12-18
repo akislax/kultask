@@ -1,6 +1,6 @@
 #pragma once
-#include <QDateTime>
-#include <QString>
+#include <libpq-fe.h>
+#include <ctime>
 #include <map>
 #include <string>
 #include <vector>
@@ -20,7 +20,6 @@ struct TaskStatistics
     int priorities[3] = {};
 };
 
-bool createReport(const QString &fileName, const QString &completedFile, int userId);
-TaskStatistics countTasks(const QString &fileName, int userId);
+TaskStatistics countTasks(PGconn *db, int userId);
 void sortTasks(std::vector<Task> &tasks, int field, bool ascending);
-bool matchFilter(const Task &task, int field, const QString &text, int value, const QDateTime &now);
+bool matchFilter(const Task &task, int field, const std::string &text, int value, const std::tm &now);

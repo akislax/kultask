@@ -21,7 +21,7 @@ class TaskForm : public QDialog
     QTimeEdit time;
 
 public:
-    TaskForm(QWidget *parent, Task &currentTask, const QStringList &categories);
+    TaskForm(QWidget *parent, Task &currentTask, const std::vector<std::string> &categories);
 
 private:
     void saveTask();

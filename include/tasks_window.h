@@ -8,13 +8,14 @@
 #include <QListWidget>
 #include <QTableWidget>
 #include <QTabWidget>
+#include <libpq-fe.h>
 
 class TasksWindow : public QDialog
 {
     enum Action { Add, Edit, Copy, ChangeStatus, CompleteSelected, Remove };
     enum Tab { TasksTab, CalendarTab, CompletedTab, StatisticsTab, AccountTab };
 
-    QString fileName, completedFile, usersFile;
+    PGconn *db;
     int userId;
     QString loginName;
 
@@ -29,7 +30,7 @@ class TasksWindow : public QDialog
     QButtonGroup actions;
 
 public:
-    TasksWindow(const QString &dataDir, const QString &login, int currentUserId);
+    TasksWindow(PGconn *connection, const QString &login, int currentUserId);
 
 private:
     void addTasksTab();
@@ -46,8 +47,7 @@ private:
     void handleTaskAction(int action);
     void renameTaskCategory();
     void showCalendar();
-    void showCompleted(const QString &result);
-    void saveCompleted();
+    void showCompleted();
     void showStatistics();
     void editLogin();
     void editPassword();

@@ -2,7 +2,6 @@
 #include "tasks_window.h"
 #include "users.h"
 #include "theme.h"
-#include <QDir>
 #include <QEventLoop>
 #include <QFont>
 #include <QFrame>
@@ -13,9 +12,8 @@
 
 using namespace std;
 
-// создаём форму входа или регистрации
-LoginForm::LoginForm(QWidget *parent, bool isRegistration, const QString &fileName)
-    : QDialog(parent, parent ? Qt::WindowFlags() : mainWindowFlags), usersFile(fileName), registration(isRegistration)
+LoginForm::LoginForm(QWidget *parent, bool isRegistration, PGconn *connection)
+    : QDialog(parent, parent ? Qt::WindowFlags() : mainWindowFlags), db(connection), registration(isRegistration)
 {
     setWindowTitle(registration ? "Регистрация" : "Kultask");
     resize(440, 480);
@@ -73,7 +71,6 @@ LoginForm::LoginForm(QWidget *parent, bool isRegistration, const QString &fileNa
     }
 }
 
-// передаём учётные данные на проверку
 void LoginForm::submitForm()
 {
     try
@@ -83,12 +80,12 @@ void LoginForm::submitForm()
         const string passwordText = password.text().toStdString();
         if (registration)
         {
-            registerUser(usersFile, loginText, passwordText);
+            registerUser(db, loginText, passwordText);
             QMessageBox::information(this, "Регистрация", "Учётная запись создана");
         }
         else
         {
-            userId = loginUser(usersFile, loginText, passwordText);
+            userId = loginUser(db, loginText, passwordText);
         }
         if (!registration && userId == 0)
         {
@@ -106,10 +103,9 @@ void LoginForm::submitForm()
     }
 }
 
-// открываем регистрацию и возвращаемся к входу
 void LoginForm::openRegistration()
 {
-    LoginForm form(this, true, usersFile);
+    LoginForm form(this, true, db);
     if (form.exec() == QDialog::Accepted)
     {
         login.setText(form.loginName);
@@ -118,7 +114,6 @@ void LoginForm::openRegistration()
     }
 }
 
-// показываем окно и ждём сигнала завершения
 static bool runWindow(QDialog &window)
 {
     QEventLoop loop;
@@ -128,19 +123,17 @@ static bool runWindow(QDialog &window)
     return window.result() == QDialog::Accepted;
 }
 
-// чередуем окна входа и задач до выхода из программы
-void showLogin(const QString &dataDir)
+void showLogin(PGconn *db)
 {
-    QString usersFile = QDir(dataDir).filePath("users.dat");
     while (true)
     {
-        LoginForm login(nullptr, false, usersFile);
+        LoginForm login(nullptr, false, db);
         if (!runWindow(login) || login.userId <= 0)
         {
             return;
         }
 
-        TasksWindow tasks(dataDir, login.loginName, login.userId);
+        TasksWindow tasks(db, login.loginName, login.userId);
         if (!runWindow(tasks))
         {
             return;

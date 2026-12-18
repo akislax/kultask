@@ -1,87 +1,17 @@
 #include "tasks.h"
 #include "dates.h"
-#include <QDataStream>
-#include <QFile>
-#include <QFileInfo>
-#include <QSaveFile>
-#include <climits>
-#include <map>
+#include "users.h"
+#include <set>
 #include <stdexcept>
 
 using namespace std;
 
-const unsigned int taskFormat = 0x4B545301; // отметка формата уже записанных задач
 const unsigned int maxTitleLength = 512;
 const unsigned int maxCategoryLength = 256;
 const unsigned int maxDescriptionLength = 4096;
 const unsigned int maxTagLength = 128;
 const unsigned int maxTags = 32;
 
-// открываем бинарный файл и отличаем отсутствие от ошибки
-bool openTaskFile(QFile &file, bool missingOk)
-{
-    if (file.open(QIODevice::ReadOnly))
-    {
-        return true;
-    }
-    QFileInfo info(file.fileName());
-    if (info.exists() || info.isSymLink())
-    {
-        throw runtime_error("Не удалось открыть файл задач");
-    }
-    if (!missingOk)
-    {
-        throw runtime_error("Файл не найден");
-    }
-    return false;
-}
-
-// проверяем длину и содержимое строки
-bool validText(const string &text, unsigned int maxLength)
-{
-    if (text.size() > maxLength || text.find('\0') != string::npos)
-    {
-        return false;
-    }
-    return !QString::fromStdString(text).trimmed().isEmpty();
-}
-
-// проверяем длину перед чтением текста из файла
-string readText(QDataStream &input, unsigned int maxLength)
-{
-    unsigned int length = 0;
-    input >> length;
-    if (input.status() != QDataStream::Ok || length > maxLength)
-    {
-        throw runtime_error("Не удалось прочитать файл. Проверьте его содержимое");
-    }
-
-    int size = length;
-    string text(size, '\0');
-    if (size > 0 && input.readRawData(text.data(), size) != size)
-    {
-        throw runtime_error("Не удалось прочитать файл. Проверьте его содержимое");
-    }
-    if (text.find('\0') != string::npos || QString::fromStdString(text).toStdString() != text)
-    {
-        throw runtime_error("В файле есть повреждённая запись");
-    }
-    return text;
-}
-
-// записываем длину и содержимое строки
-void writeText(QDataStream &output, const string &text)
-{
-    unsigned int length = text.size();
-    output << length;
-    int size = length;
-    if (size > 0 && output.writeRawData(text.data(), size) != size)
-    {
-        throw runtime_error("Не удалось сохранить данные");
-    }
-}
-
-// проверяем поля задачи перед сохранением
 void checkTask(const Task &task)
 {
     if (task.title.size() > maxTitleLength)
@@ -113,9 +43,7 @@ void checkTask(const Task &task)
         throw runtime_error("Выберите вид повторения");
     }
 
-    QDate date = taskDate(task);
-    QTime time(task.hour, task.minute);
-    if (task.year < 1 || task.year > 9999 || !date.isValid() || !time.isValid())
+    if (!validDate(task) || task.hour < 0 || task.hour > 23 || task.minute < 0 || task.minute > 59)
     {
         throw runtime_error("Проверьте дату и время задачи");
     }
@@ -132,206 +60,6 @@ void checkTask(const Task &task)
     }
 }
 
-// читаем одну запись и проверяем её формат
-bool readTask(QDataStream &input, Task &task)
-{
-    if (input.atEnd())
-    {
-        return false;
-    }
-
-    unsigned int format = 0;
-    input >> format >> task.id >> task.userId;
-    if (input.status() != QDataStream::Ok || format != taskFormat)
-    {
-        throw runtime_error("Файл задач повреждён или создан другой версией");
-    }
-    if (task.id <= 0 || task.userId <= 0)
-    {
-        throw runtime_error("В файле задач есть повреждённая запись");
-    }
-
-    task.title = readText(input, maxTitleLength);
-    task.description = readText(input, maxDescriptionLength);
-    task.category = readText(input, maxCategoryLength);
-
-    unsigned char done = 0; // состояние задачи хранится в одном байте
-    unsigned int tagCount = 0;
-    input >> task.priority >> task.day >> task.month >> task.year;
-    input >> task.hour >> task.minute >> done >> task.repeat >> tagCount;
-    if (input.status() != QDataStream::Ok || done > 1 || tagCount > maxTags)
-    {
-        throw runtime_error("В файле задач есть повреждённая запись");
-    }
-
-    task.done = done == 1;
-    task.tags.clear();
-    for (unsigned int i = 0; i < tagCount; i++)
-    {
-        task.tags.push_back(readText(input, maxTagLength));
-    }
-    checkTask(task);
-    return true;
-}
-
-// записываем поля в установленном бинарном формате
-void writeTask(QDataStream &output, const Task &task)
-{
-    output << taskFormat << task.id << task.userId;
-    writeText(output, task.title);
-    writeText(output, task.description);
-    writeText(output, task.category);
-
-    unsigned char done = task.done;
-    unsigned int tagCount = task.tags.size();
-    output << task.priority << task.day << task.month << task.year;
-    output << task.hour << task.minute << done << task.repeat << tagCount;
-    for (const string &tag : task.tags)
-    {
-        writeText(output, tag);
-    }
-    if (output.status() != QDataStream::Ok)
-    {
-        throw runtime_error("Не удалось сохранить задачу");
-    }
-}
-
-// открываем временный файл для записи
-static void openTaskOutput(QSaveFile &file)
-{
-    if (!file.open(QIODevice::WriteOnly))
-    {
-        throw runtime_error("Не удалось сохранить задачи");
-    }
-}
-
-// заменяем файл только после успешного чтения и записи
-static void finishTaskOutput(QFile &file, QSaveFile &tempFile)
-{
-    if (file.isOpen() && file.error() != QFileDevice::NoError)
-    {
-        throw runtime_error("Не удалось прочитать файл задач");
-    }
-    file.close();
-    if (!tempFile.commit())
-    {
-        throw runtime_error("Не удалось сохранить задачи");
-    }
-}
-
-// ищем задачу по id и владельцу
-bool findTask(const QString &fileName, int taskId, int userId, Task &task)
-{
-    if (taskId <= 0)
-    {
-        throw runtime_error("Введите положительный ID задачи");
-    }
-
-    QFile file(fileName);
-    openTaskFile(file);
-    QDataStream input(&file);
-    input.setVersion(QDataStream::Qt_6_0);
-    while (readTask(input, task))
-    {
-        if (task.id == taskId && task.userId == userId)
-        {
-            return true;
-        }
-    }
-    if (file.error() != QFileDevice::NoError)
-    {
-        throw runtime_error("Не удалось прочитать файл задач");
-    }
-    return false;
-}
-
-// проверяем совпадение части названия
-bool matchTitle(const Task &task, const QString &title)
-{
-    return QString::fromStdString(task.title).contains(title, Qt::CaseInsensitive);
-}
-
-// пока переносим записи во временный файл, находим наибольший ID
-void addTask(const QString &fileName, int userId, Task &newTask)
-{
-    checkTask(newTask);
-    if (userId <= 0)
-    {
-        throw runtime_error("Войдите в учётную запись");
-    }
-
-    QFile file(fileName);
-    bool hasTasks = openTaskFile(file, true);
-    QSaveFile tempFile(fileName);
-    openTaskOutput(tempFile);
-
-    QDataStream input(&file);
-    QDataStream output(&tempFile);
-    // в существующих файлах использована версия Qt 6.0
-    input.setVersion(QDataStream::Qt_6_0);
-    output.setVersion(QDataStream::Qt_6_0);
-
-    int maxId = 0;
-    Task task;
-    while (hasTasks && readTask(input, task))
-    {
-        if (task.id > maxId)
-        {
-            maxId = task.id;
-        }
-        writeTask(output, task);
-    }
-    if (maxId == INT_MAX)
-    {
-        throw runtime_error("Нельзя создать новую задачу");
-    }
-
-    Task savedTask = newTask;
-    savedTask.id = maxId + 1;
-    savedTask.userId = userId;
-    writeTask(output, savedTask);
-    finishTaskOutput(file, tempFile);
-    newTask.id = savedTask.id;
-    newTask.userId = savedTask.userId;
-}
-
-// заменяем одну выбранную запись
-void editTask(const QString &fileName, int userId, const Task &changedTask)
-{
-    checkTask(changedTask);
-    if (changedTask.userId != userId)
-    {
-        throw runtime_error("Задача не найдена");
-    }
-
-    QFile file(fileName);
-    openTaskFile(file);
-    QSaveFile tempFile(fileName);
-    openTaskOutput(tempFile);
-    QDataStream input(&file);
-    QDataStream output(&tempFile);
-    input.setVersion(QDataStream::Qt_6_0);
-    output.setVersion(QDataStream::Qt_6_0);
-
-    int changedCount = 0;
-    Task task;
-    while (readTask(input, task))
-    {
-        if (task.id == changedTask.id && task.userId == userId)
-        {
-            task = changedTask;
-            changedCount++;
-        }
-        writeTask(output, task);
-    }
-    if (changedCount != 1)
-    {
-        throw runtime_error("Не удалось определить задачу для изменения");
-    }
-    finishTaskOutput(file, tempFile);
-}
-
-// меняем состояние или переносим срок повторяющейся задачи
 void setTaskDone(Task &task, bool done)
 {
     if (done && !task.done && task.repeat != 0)
@@ -342,60 +70,220 @@ void setTaskDone(Task &task, bool done)
     task.done = done;
 }
 
-// обрабатываем выбранные id за один проход по файлу
-void changeTasks(const QString &fileName, int userId, const vector<int> &ids, bool deleteTasks)
+// кавычки и обратные слеши экранируются по правилам массива PostgreSQL
+static string writeTags(const vector<string> &tags)
+{
+    string text = "{";
+    for (const string &tag : tags)
+    {
+        if (text.size() > 1)
+        {
+            text += ',';
+        }
+        text += '"';
+        for (char symbol : tag)
+        {
+            if (symbol == '"' || symbol == '\\')
+            {
+                text += '\\';
+            }
+            text += symbol;
+        }
+        text += '"';
+    }
+    text += '}';
+    return text;
+}
+
+static vector<string> readTags(const string &text)
+{
+    vector<string> tags;
+    if (text == "{}")
+    {
+        return tags;
+    }
+
+    string tag;
+    bool quoted = false;
+    for (size_t i = 1; i + 1 < text.size(); i++)
+    {
+        char symbol = text[i];
+        if (symbol == '\\')
+        {
+            i++;
+            tag += text[i];
+        }
+        else if (symbol == '"')
+        {
+            quoted = !quoted;
+        }
+        else if (symbol == ',' && !quoted)
+        {
+            tags.push_back(tag);
+            tag.clear();
+        }
+        else
+        {
+            tag += symbol;
+        }
+    }
+    tags.push_back(tag);
+    return tags;
+}
+
+static const string taskSelect =
+    "SELECT id, user_id, title, description, category, priority, "
+    "EXTRACT(day FROM date)::int, EXTRACT(month FROM date)::int, EXTRACT(year FROM date)::int, "
+    "EXTRACT(hour FROM time)::int, EXTRACT(minute FROM time)::int, done, repeat, tags FROM tasks";
+
+static Task readTask(PGresult *result, int row)
+{
+    Task task;
+    task.id = stoi(PQgetvalue(result, row, 0));
+    task.userId = stoi(PQgetvalue(result, row, 1));
+    task.title = PQgetvalue(result, row, 2);
+    task.description = PQgetvalue(result, row, 3);
+    task.category = PQgetvalue(result, row, 4);
+    task.priority = stoi(PQgetvalue(result, row, 5));
+    task.day = stoi(PQgetvalue(result, row, 6));
+    task.month = stoi(PQgetvalue(result, row, 7));
+    task.year = stoi(PQgetvalue(result, row, 8));
+    task.hour = stoi(PQgetvalue(result, row, 9));
+    task.minute = stoi(PQgetvalue(result, row, 10));
+    task.done = string(PQgetvalue(result, row, 11)) == "t";
+    task.repeat = stoi(PQgetvalue(result, row, 12));
+    task.tags = readTags(PQgetvalue(result, row, 13));
+    checkTask(task);
+    return task;
+}
+
+static vector<Task> readTasks(PGresult *result)
+{
+    vector<Task> tasks;
+    for (int row = 0; row < PQntuples(result); row++)
+    {
+        tasks.push_back(readTask(result, row));
+    }
+    return tasks;
+}
+
+vector<Task> getTasks(PGconn *db, int userId, bool completedOnly)
+{
+    string sql = taskSelect + " WHERE user_id = $1";
+    if (completedOnly)
+    {
+        sql += " AND done = true";
+    }
+    sql += " ORDER BY id";
+    QueryResult result = runQuery(db, sql, {to_string(userId)});
+    return readTasks(result.get());
+}
+
+vector<Task> searchTasks(PGconn *db, int userId, const string &title, bool byTag, const string &tag)
+{
+    string sql = taskSelect + " WHERE user_id = $1 AND strpos(lower(title), lower($2)) > 0";
+    if (byTag)
+    {
+        sql += " AND EXISTS (SELECT 1 FROM unnest(tags) AS tag(value) WHERE lower(tag.value) = lower($3))";
+        QueryResult result = runQuery(db, sql + " ORDER BY id", {to_string(userId), title, tag});
+        return readTasks(result.get());
+    }
+    QueryResult result = runQuery(db, sql + " ORDER BY id", {to_string(userId), title});
+    return readTasks(result.get());
+}
+
+bool findTask(PGconn *db, int taskId, int userId, Task &task)
+{
+    QueryResult result = runQuery(db, taskSelect + " WHERE id = $1 AND user_id = $2", {to_string(taskId), to_string(userId)});
+    if (PQntuples(result.get()) == 0)
+    {
+        return false;
+    }
+    task = readTask(result.get(), 0);
+    return true;
+}
+
+static vector<string> taskParams(const Task &task)
+{
+    return {task.title, task.description, task.category, writeTags(task.tags), to_string(task.priority),
+        to_string(task.year), to_string(task.month), to_string(task.day), to_string(task.hour),
+        to_string(task.minute), task.done ? "true" : "false", to_string(task.repeat)};
+}
+
+void addTask(PGconn *db, int userId, Task &newTask)
+{
+    checkTask(newTask);
+    vector<string> params = taskParams(newTask);
+    params.push_back(to_string(userId));
+    QueryResult result = runQuery(db,
+        "INSERT INTO tasks (title, description, category, tags, priority, date, time, done, repeat, user_id) "
+        "VALUES ($1, $2, $3, $4, $5, make_date($6, $7, $8), make_time($9, $10, 0), $11, $12, $13) RETURNING id", params);
+    newTask.id = stoi(PQgetvalue(result.get(), 0, 0));
+    newTask.userId = userId;
+}
+
+void editTask(PGconn *db, int userId, const Task &changedTask)
+{
+    checkTask(changedTask);
+    vector<string> params = taskParams(changedTask);
+    params.push_back(to_string(changedTask.id));
+    params.push_back(to_string(userId));
+    QueryResult result = runQuery(db,
+        "UPDATE tasks SET title = $1, description = $2, category = $3, tags = $4, priority = $5, "
+        "date = make_date($6, $7, $8), time = make_time($9, $10, 0), done = $11, repeat = $12 "
+        "WHERE id = $13 AND user_id = $14 RETURNING id", params);
+    if (PQntuples(result.get()) == 0)
+    {
+        throw runtime_error("Задача не найдена");
+    }
+}
+
+void changeTasks(PGconn *db, int userId, const vector<int> &ids, bool deleteTasks)
 {
     if (ids.empty())
     {
         throw runtime_error("Выберите задачи");
     }
 
-    QFile file(fileName);
-    openTaskFile(file);
-    QSaveFile tempFile(fileName);
-    openTaskOutput(tempFile);
-    QDataStream input(&file);
-    QDataStream output(&tempFile);
-    input.setVersion(QDataStream::Qt_6_0);
-    output.setVersion(QDataStream::Qt_6_0);
-
-    map<int, bool> selectedTasks;
-    for (int id : ids)
+    // единый порядок блокировки строк для массовых операций
+    set<int> selectedIds(ids.begin(), ids.end());
+    runQuery(db, "BEGIN", {}, PGRES_COMMAND_OK);
+    try
     {
-        selectedTasks[id] = false;
-    }
-
-    Task task;
-    while (readTask(input, task))
-    {
-        map<int, bool>::iterator selected = selectedTasks.find(task.id);
-        if (task.userId == userId && selected != selectedTasks.end())
+        for (int id : selectedIds)
         {
-            if (selected->second)
-            {
-                throw runtime_error("В файле повторяется задача");
-            }
-            selected->second = true;
+            vector<string> params = {to_string(id), to_string(userId)};
             if (deleteTasks)
             {
-                continue;
+                QueryResult result = runQuery(db, "DELETE FROM tasks WHERE id = $1 AND user_id = $2 RETURNING id", params);
+                if (PQntuples(result.get()) == 0)
+                {
+                    throw runtime_error("Некоторые выбранные задачи не найдены");
+                }
             }
-            setTaskDone(task, true);
+            else
+            {
+                QueryResult result = runQuery(db, taskSelect + " WHERE id = $1 AND user_id = $2 FOR UPDATE", params);
+                if (PQntuples(result.get()) == 0)
+                {
+                    throw runtime_error("Некоторые выбранные задачи не найдены");
+                }
+                Task task = readTask(result.get(), 0);
+                setTaskDone(task, true);
+                editTask(db, userId, task);
+            }
         }
-        writeTask(output, task);
+        runQuery(db, "COMMIT", {}, PGRES_COMMAND_OK);
     }
-    for (const pair<const int, bool> &entry : selectedTasks)
+    catch (...)
     {
-        if (!entry.second)
-        {
-            throw runtime_error("Некоторые выбранные задачи не найдены");
-        }
+        // при ошибке отменяем все изменения этой операции
+        runQuery(db, "ROLLBACK", {}, PGRES_COMMAND_OK);
+        throw;
     }
-    finishTaskOutput(file, tempFile);
 }
 
-// меняем категорию только у задач владельца
-void renameCategory(const QString &fileName, int userId, const string &oldName, const string &newName)
+void renameCategory(PGconn *db, int userId, const string &oldName, const string &newName)
 {
     if (newName.size() > maxCategoryLength)
     {
@@ -406,62 +294,20 @@ void renameCategory(const QString &fileName, int userId, const string &oldName, 
         throw runtime_error("Введите новое название категории");
     }
 
-    QFile file(fileName);
-    openTaskFile(file);
-    QSaveFile tempFile(fileName);
-    openTaskOutput(tempFile);
-    QDataStream input(&file);
-    QDataStream output(&tempFile);
-    input.setVersion(QDataStream::Qt_6_0);
-    output.setVersion(QDataStream::Qt_6_0);
-
-    bool found = false;
-    Task task;
-    while (readTask(input, task))
-    {
-        if (task.userId == userId && task.category == oldName)
-        {
-            task.category = newName;
-            found = true;
-        }
-        writeTask(output, task);
-    }
-    if (!found)
+    QueryResult result = runQuery(db, "UPDATE tasks SET category = $1 WHERE user_id = $2 AND category = $3 RETURNING id", {newName, to_string(userId), oldName});
+    if (PQntuples(result.get()) == 0)
     {
         throw runtime_error("Категория не найдена");
     }
-    finishTaskOutput(file, tempFile);
 }
 
-// собираем уникальные названия категорий
-QStringList getCategories(const QString &fileName, int userId)
+vector<string> getCategories(PGconn *db, int userId)
 {
-    QFile file(fileName);
-    QStringList names;
-    if (!openTaskFile(file, true))
+    QueryResult result = runQuery(db, "SELECT DISTINCT category FROM tasks WHERE user_id = $1 ORDER BY category", {to_string(userId)});
+    vector<string> names;
+    for (int row = 0; row < PQntuples(result.get()); row++)
     {
-        return names;
+        names.push_back(PQgetvalue(result.get(), row, 0));
     }
-    QDataStream input(&file);
-    input.setVersion(QDataStream::Qt_6_0);
-
-    Task task;
-    while (readTask(input, task))
-    {
-        if (task.userId != userId)
-        {
-            continue;
-        }
-        QString name = QString::fromStdString(task.category);
-        if (!names.contains(name))
-        {
-            names.append(name);
-        }
-    }
-    if (file.error() != QFileDevice::NoError)
-    {
-        throw runtime_error("Не удалось прочитать файл задач");
-    }
-    names.sort();
     return names;
 }
