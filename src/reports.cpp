@@ -5,11 +5,11 @@
 
 using namespace std;
 
-TaskStatistics countTasks(PGconn *db, int userId)
+TaskStatistics countTasks(const vector<Task> &tasks)
 {
     TaskStatistics stats;
     const tm now = currentDateTime();
-    for (const Task &task : getTasks(db, userId))
+    for (const Task &task : tasks)
     {
         stats.total++;
         stats.categories[task.category]++;
@@ -36,6 +36,14 @@ TaskStatistics countTasks(PGconn *db, int userId)
 
 void sortTasks(vector<Task> &tasks, int field, bool ascending)
 {
+    if (field == 0)
+    {
+        if (!ascending)
+        {
+            reverse(tasks.begin(), tasks.end());
+        }
+        return;
+    }
     if (field != 1 && field != 2)
     {
         return;

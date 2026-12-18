@@ -180,7 +180,7 @@ void TaskForm::saveTask()
         }
 
         checkTask(updated);
-        setTaskDone(updated, status.currentIndex() == 1);
+        updated.done = status.currentIndex() == 1;
         task = updated;
         accept();
     }

@@ -2,6 +2,8 @@
 #include "dates.h"
 #include "users.h"
 #include <set>
+#include <QJsonArray>
+#include <QJsonObject>
 #include <stdexcept>
 
 using namespace std;
@@ -11,6 +13,12 @@ const unsigned int maxCategoryLength = 256;
 const unsigned int maxDescriptionLength = 4096;
 const unsigned int maxTagLength = 128;
 const unsigned int maxTags = 32;
+
+static bool validText(const string &text, unsigned int maxLength)
+{
+    return text.size() <= maxLength && text.find('\0') == string::npos &&
+        text.find_first_not_of(" \t\r\n\f\v") != string::npos;
+}
 
 void checkTask(const Task &task)
 {
@@ -60,254 +68,129 @@ void checkTask(const Task &task)
     }
 }
 
-void setTaskDone(Task &task, bool done)
+static QJsonObject taskJson(const Task &task)
 {
-    if (done && !task.done && task.repeat != 0)
+    QJsonArray tags;
+    for (const string &tag : task.tags)
     {
-        moveDeadline(task);
-        return;
+        tags.append(QString::fromStdString(tag));
     }
-    task.done = done;
+    return {{"id", task.id}, {"title", QString::fromStdString(task.title)},
+        {"description", QString::fromStdString(task.description)}, {"category", QString::fromStdString(task.category)},
+        {"priority", task.priority}, {"day", task.day}, {"month", task.month}, {"year", task.year},
+        {"hour", task.hour}, {"minute", task.minute}, {"done", task.done}, {"repeat", task.repeat}, {"tags", tags}};
 }
 
-// кавычки и обратные слеши экранируются по правилам массива PostgreSQL
-static string writeTags(const vector<string> &tags)
+static Task readTask(const QJsonObject &body)
 {
-    string text = "{";
-    for (const string &tag : tags)
+    if (!body.value("title").isString() || !body.value("description").isString() ||
+        !body.value("category").isString() || !body.value("tags").isArray() || !body.value("done").isBool())
     {
-        if (text.size() > 1)
-        {
-            text += ',';
-        }
-        text += '"';
-        for (char symbol : tag)
-        {
-            if (symbol == '"' || symbol == '\\')
-            {
-                text += '\\';
-            }
-            text += symbol;
-        }
-        text += '"';
+        throw runtime_error("Получены некорректные данные задачи");
     }
-    text += '}';
-    return text;
-}
-
-static vector<string> readTags(const string &text)
-{
-    vector<string> tags;
-    if (text == "{}")
-    {
-        return tags;
-    }
-
-    string tag;
-    bool quoted = false;
-    for (size_t i = 1; i + 1 < text.size(); i++)
-    {
-        char symbol = text[i];
-        if (symbol == '\\')
-        {
-            i++;
-            tag += text[i];
-        }
-        else if (symbol == '"')
-        {
-            quoted = !quoted;
-        }
-        else if (symbol == ',' && !quoted)
-        {
-            tags.push_back(tag);
-            tag.clear();
-        }
-        else
-        {
-            tag += symbol;
-        }
-    }
-    tags.push_back(tag);
-    return tags;
-}
-
-static const string taskSelect =
-    "SELECT id, user_id, title, description, category, priority, "
-    "EXTRACT(day FROM date)::int, EXTRACT(month FROM date)::int, EXTRACT(year FROM date)::int, "
-    "EXTRACT(hour FROM time)::int, EXTRACT(minute FROM time)::int, done, repeat, tags FROM tasks";
-
-static Task readTask(PGresult *result, int row)
-{
     Task task;
-    task.id = stoi(PQgetvalue(result, row, 0));
-    task.userId = stoi(PQgetvalue(result, row, 1));
-    task.title = PQgetvalue(result, row, 2);
-    task.description = PQgetvalue(result, row, 3);
-    task.category = PQgetvalue(result, row, 4);
-    task.priority = stoi(PQgetvalue(result, row, 5));
-    task.day = stoi(PQgetvalue(result, row, 6));
-    task.month = stoi(PQgetvalue(result, row, 7));
-    task.year = stoi(PQgetvalue(result, row, 8));
-    task.hour = stoi(PQgetvalue(result, row, 9));
-    task.minute = stoi(PQgetvalue(result, row, 10));
-    task.done = string(PQgetvalue(result, row, 11)) == "t";
-    task.repeat = stoi(PQgetvalue(result, row, 12));
-    task.tags = readTags(PQgetvalue(result, row, 13));
+    task.id = body.value("id").toInt(0);
+    task.title = body.value("title").toString().toStdString();
+    task.description = body.value("description").toString().toStdString();
+    task.category = body.value("category").toString().toStdString();
+    task.priority = body.value("priority").toInt(-1);
+    task.day = body.value("day").toInt(-1);
+    task.month = body.value("month").toInt(-1);
+    task.year = body.value("year").toInt(-1);
+    task.hour = body.value("hour").toInt(-1);
+    task.minute = body.value("minute").toInt(-1);
+    task.repeat = body.value("repeat").toInt(-1);
+    task.done = body.value("done").toBool();
+    QJsonArray tags = body.value("tags").toArray();
+    for (const QJsonValue &tag : tags)
+    {
+        if (!tag.isString())
+        {
+            throw runtime_error("Получены некорректные данные задачи");
+        }
+        task.tags.push_back(tag.toString().toStdString());
+    }
+    if (task.id <= 0)
+    {
+        throw runtime_error("Получены некорректные данные задачи");
+    }
     checkTask(task);
     return task;
 }
 
-static vector<Task> readTasks(PGresult *result)
+vector<Task> getTasks(ServerConnection *server)
 {
-    vector<Task> tasks;
-    for (int row = 0; row < PQntuples(result); row++)
+    QJsonObject result = server->request("/tasks", {}, false);
+    if (!result.value("tasks").isArray())
     {
-        tasks.push_back(readTask(result, row));
+        throw runtime_error("Получен некорректный список задач");
+    }
+    vector<Task> tasks;
+    QJsonArray values = result.value("tasks").toArray();
+    for (const QJsonValue &value : values)
+    {
+        tasks.push_back(readTask(value.toObject()));
     }
     return tasks;
 }
 
-vector<Task> getTasks(PGconn *db, int userId, bool completedOnly)
+bool findTask(ServerConnection *server, int taskId, Task &task)
 {
-    string sql = taskSelect + " WHERE user_id = $1";
-    if (completedOnly)
-    {
-        sql += " AND done = true";
-    }
-    sql += " ORDER BY id";
-    QueryResult result = runQuery(db, sql, {to_string(userId)});
-    return readTasks(result.get());
+    QJsonObject result = server->request("/tasks/get", {{"id", taskId}});
+    task = readTask(result.value("task").toObject());
+    return task.id == taskId;
 }
 
-vector<Task> searchTasks(PGconn *db, int userId, const string &title, bool byTag, const string &tag)
+void addTask(ServerConnection *server, const Task &task)
 {
-    string sql = taskSelect + " WHERE user_id = $1 AND strpos(lower(title), lower($2)) > 0";
-    if (byTag)
-    {
-        sql += " AND EXISTS (SELECT 1 FROM unnest(tags) AS tag(value) WHERE lower(tag.value) = lower($3))";
-        QueryResult result = runQuery(db, sql + " ORDER BY id", {to_string(userId), title, tag});
-        return readTasks(result.get());
-    }
-    QueryResult result = runQuery(db, sql + " ORDER BY id", {to_string(userId), title});
-    return readTasks(result.get());
+    server->request("/tasks/add", taskJson(task));
 }
 
-bool findTask(PGconn *db, int taskId, int userId, Task &task)
+void editTask(ServerConnection *server, const Task &task)
 {
-    QueryResult result = runQuery(db, taskSelect + " WHERE id = $1 AND user_id = $2", {to_string(taskId), to_string(userId)});
-    if (PQntuples(result.get()) == 0)
-    {
-        return false;
-    }
-    task = readTask(result.get(), 0);
-    return true;
+    server->request("/tasks/edit", taskJson(task));
 }
 
-static vector<string> taskParams(const Task &task)
+void copyTask(ServerConnection *server, int taskId)
 {
-    return {task.title, task.description, task.category, writeTags(task.tags), to_string(task.priority),
-        to_string(task.year), to_string(task.month), to_string(task.day), to_string(task.hour),
-        to_string(task.minute), task.done ? "true" : "false", to_string(task.repeat)};
+    server->request("/tasks/copy", {{"id", taskId}});
 }
 
-void addTask(PGconn *db, int userId, Task &newTask)
+void changeTaskStatus(ServerConnection *server, int taskId)
 {
-    checkTask(newTask);
-    vector<string> params = taskParams(newTask);
-    params.push_back(to_string(userId));
-    QueryResult result = runQuery(db,
-        "INSERT INTO tasks (title, description, category, tags, priority, date, time, done, repeat, user_id) "
-        "VALUES ($1, $2, $3, $4, $5, make_date($6, $7, $8), make_time($9, $10, 0), $11, $12, $13) RETURNING id", params);
-    newTask.id = stoi(PQgetvalue(result.get(), 0, 0));
-    newTask.userId = userId;
+    server->request("/tasks/status", {{"id", taskId}});
 }
 
-void editTask(PGconn *db, int userId, const Task &changedTask)
+void changeTasks(ServerConnection *server, const vector<int> &ids, bool deleteTasks)
 {
-    checkTask(changedTask);
-    vector<string> params = taskParams(changedTask);
-    params.push_back(to_string(changedTask.id));
-    params.push_back(to_string(userId));
-    QueryResult result = runQuery(db,
-        "UPDATE tasks SET title = $1, description = $2, category = $3, tags = $4, priority = $5, "
-        "date = make_date($6, $7, $8), time = make_time($9, $10, 0), done = $11, repeat = $12 "
-        "WHERE id = $13 AND user_id = $14 RETURNING id", params);
-    if (PQntuples(result.get()) == 0)
+    if (ids.empty() || ids.size() > 1000)
     {
-        throw runtime_error("Задача не найдена");
+        throw runtime_error("Выберите от 1 до 1000 задач");
     }
+    QJsonArray values;
+    for (int id : ids)
+    {
+        values.append(id);
+    }
+    server->request(deleteTasks ? "/tasks/remove" : "/tasks/complete", {{"ids", values}});
 }
 
-void changeTasks(PGconn *db, int userId, const vector<int> &ids, bool deleteTasks)
+void renameCategory(ServerConnection *server, const string &oldName, const string &newName)
 {
-    if (ids.empty())
-    {
-        throw runtime_error("Выберите задачи");
-    }
-
-    // единый порядок блокировки строк для массовых операций
-    set<int> selectedIds(ids.begin(), ids.end());
-    runQuery(db, "BEGIN", {}, PGRES_COMMAND_OK);
-    try
-    {
-        for (int id : selectedIds)
-        {
-            vector<string> params = {to_string(id), to_string(userId)};
-            if (deleteTasks)
-            {
-                QueryResult result = runQuery(db, "DELETE FROM tasks WHERE id = $1 AND user_id = $2 RETURNING id", params);
-                if (PQntuples(result.get()) == 0)
-                {
-                    throw runtime_error("Некоторые выбранные задачи не найдены");
-                }
-            }
-            else
-            {
-                QueryResult result = runQuery(db, taskSelect + " WHERE id = $1 AND user_id = $2 FOR UPDATE", params);
-                if (PQntuples(result.get()) == 0)
-                {
-                    throw runtime_error("Некоторые выбранные задачи не найдены");
-                }
-                Task task = readTask(result.get(), 0);
-                setTaskDone(task, true);
-                editTask(db, userId, task);
-            }
-        }
-        runQuery(db, "COMMIT", {}, PGRES_COMMAND_OK);
-    }
-    catch (...)
-    {
-        // при ошибке отменяем все изменения этой операции
-        runQuery(db, "ROLLBACK", {}, PGRES_COMMAND_OK);
-        throw;
-    }
+    server->request("/tasks/rename", {{"oldName", QString::fromStdString(oldName)}, {"newName", QString::fromStdString(newName)}});
 }
 
-void renameCategory(PGconn *db, int userId, const string &oldName, const string &newName)
+vector<string> getCategories(const vector<Task> &tasks)
 {
-    if (newName.size() > maxCategoryLength)
+    set<string> names;
+    for (const Task &task : tasks)
     {
-        throw runtime_error("Слишком длинное название категории");
+        names.insert(task.category);
     }
-    if (!validText(newName, maxCategoryLength))
+    vector<string> categories;
+    for (const string &name : names)
     {
-        throw runtime_error("Введите новое название категории");
+        categories.push_back(name);
     }
-
-    QueryResult result = runQuery(db, "UPDATE tasks SET category = $1 WHERE user_id = $2 AND category = $3 RETURNING id", {newName, to_string(userId), oldName});
-    if (PQntuples(result.get()) == 0)
-    {
-        throw runtime_error("Категория не найдена");
-    }
-}
-
-vector<string> getCategories(PGconn *db, int userId)
-{
-    QueryResult result = runQuery(db, "SELECT DISTINCT category FROM tasks WHERE user_id = $1 ORDER BY category", {to_string(userId)});
-    vector<string> names;
-    for (int row = 0; row < PQntuples(result.get()); row++)
-    {
-        names.push_back(PQgetvalue(result.get(), row, 0));
-    }
-    return names;
+    return categories;
 }
