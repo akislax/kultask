@@ -1,24 +1,27 @@
 #pragma once
-#include <libpq-fe.h>
-#include <memory>
+#include <QJsonObject>
+#include <QNetworkAccessManager>
+#include <QSslConfiguration>
+#include <QUrl>
 #include <string>
-#include <vector>
 
-class User
+class ServerConnection
 {
+    QNetworkAccessManager network;
+    QUrl address;
+    QSslConfiguration tlsConfiguration;
+    QByteArray token;
+    bool requestActive = false;
+
 public:
-    int id = 0;
-    std::string login;
-    std::string passwordHash;
+    ServerConnection();
+    QJsonObject request(const QString &path, const QJsonObject &body = {}, bool post = true);
+    bool hasSession() const;
+    std::string currentLogin();
+    void registerUser(const std::string &login, const std::string &password);
+    void loginUser(const std::string &login, const std::string &password);
+    void logout();
+    void changeLogin(const std::string &newLogin);
+    void changePassword(const std::string &password, const std::string &newPassword);
+    void deleteUser(const std::string &password);
 };
-
-// результат запроса освобождается автоматически через PQclear
-using QueryResult = std::unique_ptr<PGresult, decltype(&PQclear)>;
-
-QueryResult runQuery(PGconn *db, const std::string &sql, const std::vector<std::string> &params = {}, ExecStatusType expected = PGRES_TUPLES_OK);
-bool validText(const std::string &text, unsigned int maxLength);
-void registerUser(PGconn *db, const std::string &login, const std::string &password);
-int loginUser(PGconn *db, const std::string &login, const std::string &password);
-void changeLogin(PGconn *db, int userId, const std::string &newLogin);
-void changePassword(PGconn *db, int userId, const std::string &password, const std::string &newPassword);
-void deleteUser(PGconn *db, int userId, const std::string &password);

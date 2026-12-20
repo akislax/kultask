@@ -1,5 +1,4 @@
 #pragma once
-#include <libpq-fe.h>
 #include <ctime>
 #include <map>
 #include <string>
@@ -20,6 +19,6 @@ struct TaskStatistics
     int priorities[3] = {};
 };
 
-TaskStatistics countTasks(PGconn *db, int userId);
+TaskStatistics countTasks(const std::vector<Task> &tasks);
 void sortTasks(std::vector<Task> &tasks, int field, bool ascending);
 bool matchFilter(const Task &task, int field, const std::string &text, int value, const std::tm &now);

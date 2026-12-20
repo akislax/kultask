@@ -18,6 +18,7 @@
 #include <QScrollArea>
 #include <QTextCharFormat>
 #include <QVBoxLayout>
+#include <QTimer>
 #include <exception>
 #include <stdexcept>
 #include <vector>
@@ -90,8 +91,8 @@ static void addTaskRow(QTableWidget &table, const Task &task)
     }
 }
 
-TasksWindow::TasksWindow(PGconn *connection, const QString &login, int currentUserId)
-    : QDialog(nullptr, mainWindowFlags), db(connection), userId(currentUserId), loginName(login)
+TasksWindow::TasksWindow(ServerConnection *connection, const QString &login)
+    : QDialog(nullptr, mainWindowFlags), server(connection), loginName(login)
 {
     setWindowTitle("Kultask — " + loginName);
     resize(1080, 660);
@@ -128,10 +129,10 @@ TasksWindow::TasksWindow(PGconn *connection, const QString &login, int currentUs
     layout->addWidget(&tabs);
     layout->addLayout(buttons);
 
-    connect(logout, &QPushButton::clicked, this, &QDialog::accept);
+    connect(logout, &QPushButton::clicked, this, &TasksWindow::logout);
     connect(exit, &QPushButton::clicked, this, &QDialog::reject);
     connect(&tabs, &QTabWidget::currentChanged, this, &TasksWindow::changeTab);
-    showTasks("");
+    QTimer::singleShot(0, this, [this] { showTasks(""); });
 }
 
 void TasksWindow::addTasksTab()
@@ -319,9 +320,80 @@ void TasksWindow::chooseFilter(int field)
     }
 }
 
+bool TasksWindow::sessionEnded()
+{
+    if (server->hasSession())
+    {
+        return false;
+    }
+    allTasks.clear();
+    QMessageBox::information(this, "Kultask", "Сессия истекла. Войдите в учётную запись снова");
+    accept();
+    return true;
+}
+
+void TasksWindow::logout()
+{
+    try
+    {
+        server->logout();
+        accept();
+    }
+    catch (const exception &error)
+    {
+        if (!sessionEnded())
+        {
+            QMessageBox::warning(this, "Ошибка", QString::fromUtf8(error.what()));
+        }
+    }
+}
+
 void TasksWindow::changeTab(int tab)
 {
     currentDateLabel.setText(QDate::currentDate().toString("dd.MM.yyyy"));
+    if (tab == TasksTab)
+    {
+        showTasks("");
+        return;
+    }
+    if (tab == AccountTab)
+    {
+        try
+        {
+            loginName = QString::fromStdString(server->currentLogin());
+            accountLogin.setText("Логин: " + loginName);
+            setWindowTitle("Kultask — " + loginName);
+        }
+        catch (const exception &error)
+        {
+            if (!sessionEnded())
+            {
+                accountLogin.setText("Не удалось обновить логин: " + QString::fromUtf8(error.what()));
+            }
+        }
+        return;
+    }
+    try
+    {
+        allTasks = getTasks(server);
+        taskLoadError.clear();
+    }
+    catch (const exception &error)
+    {
+        if (sessionEnded())
+        {
+            return;
+        }
+        allTasks.clear();
+        taskLoadError = QString::fromUtf8(error.what());
+        showCalendar();
+        showCompleted();
+        showStatistics();
+        QMessageBox::warning(this, "Ошибка", QString::fromUtf8(error.what()));
+        completedMessage.setText("Не удалось обновить задачи");
+        statistics.setText("Не удалось обновить задачи");
+        return;
+    }
     if (tab == CalendarTab)
     {
         showCalendar();
@@ -357,10 +429,32 @@ void TasksWindow::showTasks(QString result)
         const int value = filterValue.currentIndex();
         const int sortBy = sortField.currentIndex();
         const tm now = currentDateTime();
-        vector<Task> tasks = searchTasks(db, userId, query.toStdString(), filter == ByTag, filterText);
+        allTasks = getTasks(server);
+        taskLoadError.clear();
+        vector<Task> tasks = allTasks;
         sortTasks(tasks, sortBy, sortDirection.currentIndex() == 0);
         for (const Task &task : tasks)
         {
+            if (!QString::fromStdString(task.title).contains(query, Qt::CaseInsensitive))
+            {
+                continue;
+            }
+            if (filter == ByTag)
+            {
+                bool found = false;
+                for (const string &tag : task.tags)
+                {
+                    if (QString::fromStdString(tag).trimmed().compare(QString::fromStdString(filterText), Qt::CaseInsensitive) == 0)
+                    {
+                        found = true;
+                        break;
+                    }
+                }
+                if (!found)
+                {
+                    continue;
+                }
+            }
             if (matchFilter(task, filter, filterText, value, now))
             {
                 addTaskRow(table, task);
@@ -369,7 +463,7 @@ void TasksWindow::showTasks(QString result)
 
         if (table.rowCount() == 0)
         {
-            if (getTasks(db, userId).empty())
+            if (allTasks.empty())
             {
                 details = "Список задач пуст";
             }
@@ -385,7 +479,13 @@ void TasksWindow::showTasks(QString result)
     }
     catch (const exception &error)
     {
+        allTasks.clear();
+        taskLoadError = QString::fromUtf8(error.what());
         table.setRowCount(0);
+        if (sessionEnded())
+        {
+            return;
+        }
         details = QString::fromUtf8(error.what());
     }
     if (!result.isEmpty() && !details.isEmpty())
@@ -414,18 +514,21 @@ void TasksWindow::addTaskFromForm()
     try
     {
         Task task;
-        TaskForm form(this, task, getCategories(db, userId));
+        TaskForm form(this, task, getCategories(allTasks));
         if (form.exec() != QDialog::Accepted)
         {
             message.setText("Операция отменена");
             return;
         }
-        addTask(db, userId, task);
+        addTask(server, task);
         showTasks("Задача добавлена");
     }
     catch (const exception &error)
     {
-        QMessageBox::warning(this, "Ошибка", QString::fromUtf8(error.what()));
+        if (!sessionEnded())
+        {
+            QMessageBox::warning(this, "Ошибка", QString::fromUtf8(error.what()));
+        }
     }
 }
 
@@ -463,13 +566,20 @@ void TasksWindow::handleTaskAction(int action)
                 message.setText("Операция отменена");
                 return;
             }
-            changeTasks(db, userId, ids, true);
-            showTasks(ids.size() == 1 ? "Задача удалена" : "Задачи удалены");
+            changeTasks(server, ids, true);
+            if (ids.size() == 1)
+            {
+                showTasks("Задача удалена");
+            }
+            else
+            {
+                showTasks("Задачи удалены");
+            }
             return;
         }
         if (action == CompleteSelected)
         {
-            changeTasks(db, userId, ids, false);
+            changeTasks(server, ids, false);
             showTasks("Выбранные задачи обработаны");
             return;
         }
@@ -479,17 +589,28 @@ void TasksWindow::handleTaskAction(int action)
             message.setText("Выберите одну задачу");
             return;
         }
-        Task task;
-        if (!findTask(db, ids.front(), userId, task))
+        if (action == Copy)
         {
-            showTasks("");
-            message.setText("Задача не найдена");
+            copyTask(server, ids.front());
+            showTasks("Создана копия задачи");
+            return;
+        }
+        if (action == ChangeStatus)
+        {
+            changeTaskStatus(server, ids.front());
+            showTasks("Состояние задачи обновлено");
+            return;
+        }
+        Task task;
+        if (!findTask(server, ids.front(), task))
+        {
+            showTasks("Задача не найдена");
             return;
         }
 
         if (action == Edit)
         {
-            TaskForm form(this, task, getCategories(db, userId));
+            TaskForm form(this, task, getCategories(allTasks));
             if (form.exec() != QDialog::Accepted)
             {
                 message.setText("Операция отменена");
@@ -497,22 +618,19 @@ void TasksWindow::handleTaskAction(int action)
             }
         }
 
-        if (action == Copy)
-        {
-            addTask(db, userId, task);
-            showTasks("Создана копия задачи");
-            return;
-        }
-        if (action == ChangeStatus)
-        {
-            setTaskDone(task, !task.done);
-        }
-        editTask(db, userId, task);
-        showTasks(action == Edit ? "Задача изменена" : "Состояние задачи обновлено");
+        editTask(server, task);
+        showTasks("Задача изменена");
+    }
+    catch (const out_of_range &error)
+    {
+        showTasks(QString::fromUtf8(error.what()));
     }
     catch (const exception &error)
     {
-        QMessageBox::warning(this, "Ошибка", QString::fromUtf8(error.what()));
+        if (!sessionEnded())
+        {
+            QMessageBox::warning(this, "Ошибка", QString::fromUtf8(error.what()));
+        }
     }
 }
 
@@ -520,7 +638,7 @@ void TasksWindow::renameTaskCategory()
 {
     try
     {
-        const vector<string> categories = getCategories(db, userId);
+        const vector<string> categories = getCategories(allTasks);
         if (categories.empty())
         {
             message.setText("Категорий пока нет");
@@ -553,19 +671,31 @@ void TasksWindow::renameTaskCategory()
             {
                 string oldCategory = oldName.currentText().toStdString();
                 string newCategory = newName.text().trimmed().toStdString();
-                renameCategory(db, userId, oldCategory, newCategory);
+                renameCategory(server, oldCategory, newCategory);
                 showTasks("Категория переименована");
+                return;
+            }
+            catch (const out_of_range &error)
+            {
+                showTasks(QString::fromUtf8(error.what()));
                 return;
             }
             catch (const exception &error)
             {
+                if (sessionEnded())
+                {
+                    return;
+                }
                 QMessageBox::warning(this, "Ошибка", QString::fromUtf8(error.what()));
             }
         }
     }
     catch (const exception &error)
     {
-        QMessageBox::warning(this, "Ошибка", QString::fromUtf8(error.what()));
+        if (!sessionEnded())
+        {
+            QMessageBox::warning(this, "Ошибка", QString::fromUtf8(error.what()));
+        }
     }
 }
 
@@ -578,11 +708,18 @@ void TasksWindow::showCalendar()
     calendarList.clear();
     calendarMessage.clear();
     currentDateLabel.setText(QDate::currentDate().toString("dd.MM.yyyy"));
+    if (!taskLoadError.isEmpty())
+    {
+        calendarCount.setText(date.toString("dd.MM.yyyy"));
+        nearestTask.clear();
+        calendarMessage.setText("Не удалось обновить задачи: " + taskLoadError);
+        return;
+    }
 
     try
     {
         const tm now = currentDateTime();
-        for (const Task &task : getTasks(db, userId))
+        for (const Task &task : allTasks)
         {
             QDate day(task.year, task.month, task.day);
             bool overdue = isOverdue(task, now);
@@ -653,9 +790,12 @@ void TasksWindow::showCompleted()
     completedMessage.clear();
     try
     {
-        for (const Task &task : getTasks(db, userId, true))
+        for (const Task &task : allTasks)
         {
-            addTaskRow(completedTable, task);
+            if (task.done)
+            {
+                addTaskRow(completedTable, task);
+            }
         }
         if (completedTable.rowCount() == 0)
         {
@@ -673,7 +813,7 @@ void TasksWindow::showStatistics()
 {
     try
     {
-        TaskStatistics stats = countTasks(db, userId);
+        TaskStatistics stats = countTasks(allTasks);
         QString text = "Всего задач: " + QString::number(stats.total) + "\n";
         text += "Выполнено: " + QString::number(stats.done) + "\n";
         text += "Не выполнено: " + QString::number(stats.total - stats.done) + "\n";
@@ -723,7 +863,7 @@ void TasksWindow::editLogin()
         try
         {
             const QString newLogin = dialog.textValue().trimmed();
-            changeLogin(db, userId, newLogin.toStdString());
+            server->changeLogin(newLogin.toStdString());
             loginName = newLogin;
             setWindowTitle("Kultask — " + loginName);
             accountLogin.setText("Логин: " + loginName);
@@ -732,6 +872,10 @@ void TasksWindow::editLogin()
         }
         catch (const exception &error)
         {
+            if (sessionEnded())
+            {
+                return;
+            }
             QMessageBox::warning(this, "Ошибка", QString::fromUtf8(error.what()));
         }
     }
@@ -762,12 +906,16 @@ void TasksWindow::editPassword()
         {
             string currentPassword = password.text().toStdString();
             string changedPassword = newPassword.text().toStdString();
-            changePassword(db, userId, currentPassword, changedPassword);
+            server->changePassword(currentPassword, changedPassword);
             QMessageBox::information(this, "Учётная запись", "Пароль изменён");
             return;
         }
         catch (const exception &error)
         {
+            if (sessionEnded())
+            {
+                return;
+            }
             QMessageBox::warning(this, "Ошибка", QString::fromUtf8(error.what()));
         }
     }
@@ -802,11 +950,14 @@ void TasksWindow::deleteAccount()
 
     try
     {
-        deleteUser(db, userId, password.text().toStdString());
+        server->deleteUser(password.text().toStdString());
         accept();
     }
     catch (const exception &error)
     {
-        QMessageBox::warning(this, "Учётная запись не удалена", QString::fromUtf8(error.what()));
+        if (!sessionEnded())
+        {
+            QMessageBox::warning(this, "Учётная запись не удалена", QString::fromUtf8(error.what()));
+        }
     }
 }

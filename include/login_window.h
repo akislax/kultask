@@ -1,23 +1,22 @@
 #pragma once
 #include <QDialog>
 #include <QLineEdit>
-#include <libpq-fe.h>
+class ServerConnection;
 
 class LoginForm : public QDialog
 {
-    PGconn *db;
+    ServerConnection *server;
     bool registration;
     QLineEdit login, password;
 
 public:
-    int userId = 0;
     QString loginName;
 
-    LoginForm(QWidget *parent, bool isRegistration, PGconn *connection);
+    LoginForm(QWidget *parent, bool isRegistration, ServerConnection *connection);
 
 private:
     void submitForm();
     void openRegistration();
 };
 
-void showLogin(PGconn *db);
+void showLogin(ServerConnection *server);

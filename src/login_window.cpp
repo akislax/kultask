@@ -12,10 +12,18 @@
 
 using namespace std;
 
-LoginForm::LoginForm(QWidget *parent, bool isRegistration, PGconn *connection)
-    : QDialog(parent, parent ? Qt::WindowFlags() : mainWindowFlags), db(connection), registration(isRegistration)
+LoginForm::LoginForm(QWidget *parent, bool isRegistration, ServerConnection *connection)
+    : QDialog(parent), server(connection), registration(isRegistration)
 {
-    setWindowTitle(registration ? "Регистрация" : "Kultask");
+    if (!parent)
+    {
+        setWindowFlags(mainWindowFlags);
+    }
+    setWindowTitle("Kultask");
+    if (registration)
+    {
+        setWindowTitle("Регистрация");
+    }
     resize(440, 480);
 
     QLabel *appTitle = new QLabel("Kultask");
@@ -30,9 +38,15 @@ LoginForm::LoginForm(QWidget *parent, bool isRegistration, PGconn *connection)
     login.setPlaceholderText("Введите логин");
     password.setPlaceholderText("Введите пароль");
     password.setEchoMode(QLineEdit::Password);
+    login.setMaxLength(255);
 
-    QPushButton *submit = new QPushButton(registration ? "Зарегистрироваться" : "Войти");
-    QPushButton *second = new QPushButton(registration ? "Отмена" : "Регистрация");
+    QPushButton *submit = new QPushButton("Войти");
+    QPushButton *second = new QPushButton("Регистрация");
+    if (registration)
+    {
+        submit->setText("Зарегистрироваться");
+        second->setText("Отмена");
+    }
     submit->setProperty("buttonRole", "primary");
     submit->setMinimumHeight(42);
     second->setMinimumHeight(40);
@@ -80,19 +94,12 @@ void LoginForm::submitForm()
         const string passwordText = password.text().toStdString();
         if (registration)
         {
-            registerUser(db, loginText, passwordText);
+            server->registerUser(loginText, passwordText);
             QMessageBox::information(this, "Регистрация", "Учётная запись создана");
         }
         else
         {
-            userId = loginUser(db, loginText, passwordText);
-        }
-        if (!registration && userId == 0)
-        {
-            QMessageBox::warning(this, "Вход", "Неверный логин или пароль");
-            password.clear();
-            password.setFocus();
-            return;
+            server->loginUser(loginText, passwordText);
         }
         password.clear();
         accept();
@@ -105,7 +112,7 @@ void LoginForm::submitForm()
 
 void LoginForm::openRegistration()
 {
-    LoginForm form(this, true, db);
+    LoginForm form(this, true, server);
     if (form.exec() == QDialog::Accepted)
     {
         login.setText(form.loginName);
@@ -123,18 +130,31 @@ static bool runWindow(QDialog &window)
     return window.result() == QDialog::Accepted;
 }
 
-void showLogin(PGconn *db)
+void showLogin(ServerConnection *server)
 {
     while (true)
     {
-        LoginForm login(nullptr, false, db);
-        if (!runWindow(login) || login.userId <= 0)
+        LoginForm login(nullptr, false, server);
+        if (!runWindow(login) || !server->hasSession())
         {
             return;
         }
 
-        TasksWindow tasks(db, login.loginName, login.userId);
-        if (!runWindow(tasks))
+        TasksWindow tasks(server, login.loginName);
+        bool returnToLogin = runWindow(tasks);
+        try
+        {
+            server->logout();
+        }
+        catch (const exception &error)
+        {
+            if (server->hasSession())
+            {
+                QMessageBox::warning(nullptr, "Выход", "Не удалось завершить сессию на сервере. Она истечёт автоматически.");
+                return;
+            }
+        }
+        if (!returnToLogin)
         {
             return;
         }

@@ -1,166 +1,276 @@
 #include "users.h"
-#include "password.h"
+#include <QApplication>
+#include <QEventLoop>
+#include <QFile>
+#include <QJsonDocument>
+#include <QNetworkProxy>
+#include <QNetworkReply>
+#include <QNetworkRequest>
+#include <QProgressDialog>
+#include <QSslCertificate>
+#include <QSslSocket>
+#include <QTimer>
+#include <QScopedValueRollback>
 #include <stdexcept>
 
 using namespace std;
 
-QueryResult runQuery(PGconn *db, const string &sql, const vector<string> &params, ExecStatusType expected)
+ServerConnection::ServerConnection()
 {
-    if (!db || PQstatus(db) != CONNECTION_OK)
+    QString value = qEnvironmentVariable("KULTASK_SERVER", "https://217.71.129.139:6706");
+    address = QUrl(value, QUrl::StrictMode);
+    if (!address.isValid() || address.scheme() != "https" || address.host().isEmpty() ||
+        address.port(443) < 1 || address.port(443) > 65535 || !address.userInfo().isEmpty() ||
+        address.hasQuery() || address.hasFragment() || (!address.path().isEmpty() && address.path() != "/"))
     {
-        throw runtime_error("База данных недоступна");
+        throw runtime_error("Укажите KULTASK_SERVER в виде https://адрес:порт");
+    }
+    if (!QSslSocket::supportsSsl())
+    {
+        throw runtime_error("Поддержка TLS недоступна");
     }
 
-    vector<const char *> values;
-    for (const string &param : params)
+    QFile caFile(":/resources/ca.crt");
+    if (!caFile.open(QIODevice::ReadOnly))
     {
-        if (param.find('\0') != string::npos)
+        throw runtime_error("Не удалось открыть сертификат центра сертификации");
+    }
+    QList<QSslCertificate> certificates = QSslCertificate::fromData(caFile.readAll(), QSsl::Pem);
+    if (certificates.isEmpty())
+    {
+        throw runtime_error("Не удалось загрузить сертификат центра сертификации");
+    }
+
+    tlsConfiguration = QSslConfiguration::defaultConfiguration();
+    tlsConfiguration.setCaCertificates(certificates);
+    tlsConfiguration.setProtocol(QSsl::TlsV1_2OrLater);
+    tlsConfiguration.setPeerVerifyMode(QSslSocket::VerifyPeer);
+    network.setProxy(QNetworkProxy::NoProxy);
+}
+
+QJsonObject ServerConnection::request(const QString &path, const QJsonObject &body, bool post)
+{
+    if (requestActive)
+    {
+        throw runtime_error("Дождитесь завершения текущего запроса");
+    }
+    QScopedValueRollback<bool> active(requestActive, true);
+    bool mutation = post && path != "/tasks/get" && path != "/login";
+    QUrl url = address;
+    url.setPath(path);
+    QNetworkRequest query(url);
+    query.setSslConfiguration(tlsConfiguration);
+    query.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
+    query.setRawHeader("Accept", "application/json");
+    query.setRawHeader("Cache-Control", "no-store");
+    if (mutation)
+    {
+        // не переиспользуем старое соединение для изменяющего запроса
+        network.clearConnectionCache();
+        query.setAttribute(QNetworkRequest::Http2AllowedAttribute, false);
+        query.setRawHeader("Connection", "close");
+    }
+    if (!token.isEmpty())
+    {
+        query.setRawHeader("Authorization", "Bearer " + token);
+    }
+
+    QNetworkReply *reply;
+    if (post)
+    {
+        query.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
+        QByteArray data = QJsonDocument(body).toJson(QJsonDocument::Compact);
+        if (data.size() > 65536)
         {
-            throw runtime_error("Недопустимый символ в данных");
+            throw runtime_error("Слишком большой запрос");
         }
-        values.push_back(param.c_str());
-    }
-
-    PGresult *rawResult = nullptr;
-    if (values.empty())
-    {
-        rawResult = PQexec(db, sql.c_str());
+        reply = network.post(query, data);
     }
     else
     {
-        rawResult = PQexecParams(db, sql.c_str(), static_cast<int>(values.size()), nullptr, values.data(), nullptr, nullptr, 0);
+        reply = network.get(query);
     }
-    QueryResult result(rawResult, PQclear);
-    if (!result || PQresultStatus(result.get()) != expected)
+
+    // сеть работает через события qt; окно продолжает перерисовываться
+    QEventLoop loop;
+    QTimer timer;
+    timer.setSingleShot(true);
+    QProgressDialog progress("Связь с сервером…", "Отмена", 0, 0, QApplication::activeWindow());
+    progress.setWindowTitle("Kultask");
+    progress.setWindowModality(Qt::ApplicationModal);
+    progress.setMinimumDuration(0);
+    QObject::connect(reply, &QNetworkReply::finished, &loop, &QEventLoop::quit);
+    QObject::connect(&timer, &QTimer::timeout, reply, &QNetworkReply::abort);
+    QObject::connect(&progress, &QProgressDialog::canceled, reply, &QNetworkReply::abort);
+    timer.start(8000);
+    if (!reply->isFinished())
     {
-        if (PQstatus(db) != CONNECTION_OK)
+        progress.show();
+        loop.exec();
+    }
+    timer.stop();
+    progress.hide();
+
+    int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+    QNetworkReply::NetworkError networkError = reply->error();
+    QByteArray data;
+    if (reply->isOpen())
+    {
+        data = reply->readAll();
+    }
+    QByteArray retry = reply->rawHeader("Retry-After");
+    reply->deleteLater();
+
+    if (networkError == QNetworkReply::OperationCanceledError)
+    {
+        throw runtime_error("Запрос прерван или истекло время ожидания. Обновите список перед повтором операции");
+    }
+    if (networkError == QNetworkReply::SslHandshakeFailedError)
+    {
+        throw runtime_error("Не удалось установить защищённое соединение. Проверьте сертификат сервера и системное время");
+    }
+    if (status == 0)
+    {
+        if (mutation)
         {
-            throw runtime_error("База данных недоступна");
+            throw runtime_error("Нет связи с сервером. Результат операции неизвестен. Проверьте данные перед повтором");
         }
-        if (result)
+        throw runtime_error("Нет связи с HTTPS-сервером. Попробуйте снова");
+    }
+    if (status >= 300 && status < 400)
+    {
+        throw runtime_error("Перенаправление сервером запрещено");
+    }
+
+    QJsonParseError parseError;
+    QJsonDocument document = QJsonDocument::fromJson(data, &parseError);
+    QJsonObject result = document.object();
+    QString error = result.value("error").toString();
+    if (status == 401 && !token.isEmpty())
+    {
+        token.clear();
+        throw runtime_error("Сессия истекла. Войдите в учётную запись снова");
+    }
+    if (status == 429)
+    {
+        int seconds = retry.toInt();
+        if (seconds <= 0)
         {
-            const char *code = PQresultErrorField(result.get(), PG_DIAG_SQLSTATE);
-            if (code && string(code) == "23505")
-            {
-                throw runtime_error("Логин уже занят");
-            }
+            seconds = 60;
         }
-        throw runtime_error("Не удалось выполнить операцию с базой данных");
+        QString message = "Слишком много попыток. Повторите через " + QString::number(seconds) + " с";
+        throw runtime_error(message.toStdString());
+    }
+    if (status == 503)
+    {
+        if (mutation)
+        {
+            throw runtime_error("Сервер или база данных временно недоступны. Проверьте данные перед повтором");
+        }
+        throw runtime_error("Сервер или база данных временно недоступны");
+    }
+    if (status != 200)
+    {
+        if (error == "invalid_credentials")
+        {
+            throw runtime_error("Неверный логин или пароль");
+        }
+        if (error == "wrong_password")
+        {
+            throw runtime_error("Неверный текущий пароль");
+        }
+        if (error == "login_taken")
+        {
+            throw runtime_error("Логин уже занят");
+        }
+        if (error == "password_too_short")
+        {
+            throw runtime_error("Пароль должен содержать не менее 8 символов");
+        }
+        if (status == 404)
+        {
+            throw out_of_range("Задача или категория не найдена");
+        }
+        if (status == 400 && result.value("message").isString())
+        {
+            throw runtime_error(result.value("message").toString().toStdString());
+        }
+        if (status == 400 || status == 413)
+        {
+            throw runtime_error("Проверьте введённые данные");
+        }
+        throw runtime_error("Не удалось выполнить запрос");
+    }
+    if (networkError != QNetworkReply::NoError || parseError.error != QJsonParseError::NoError || !document.isObject())
+    {
+        if (mutation)
+        {
+            throw runtime_error("Ответ сервера некорректен. Результат операции неизвестен. Проверьте данные перед повтором");
+        }
+        throw runtime_error("Получен некорректный ответ сервера");
     }
     return result;
 }
 
-bool validText(const string &text, unsigned int maxLength)
+bool ServerConnection::hasSession() const
 {
-    if (text.size() > maxLength || text.find('\0') != string::npos)
-    {
-        return false;
-    }
-    return text.find_first_not_of(" \t\r\n\f\v") != string::npos;
+    return !token.isEmpty();
 }
 
-static void checkLogin(const string &login)
+string ServerConnection::currentLogin()
 {
-    if (login.size() > 255)
+    QJsonObject result = request("/me", {}, false);
+    if (!result.value("login").isString())
     {
-        throw runtime_error("Слишком длинный логин");
+        throw runtime_error("Получены некорректные данные учётной записи");
     }
-    if (!validText(login, 255))
-    {
-        throw runtime_error("Введите логин");
-    }
+    return result.value("login").toString().toStdString();
 }
 
-void registerUser(PGconn *db, const string &login, const string &password)
+void ServerConnection::registerUser(const string &login, const string &password)
 {
-    checkLogin(login);
-    if (password.empty())
-    {
-        throw runtime_error("Введите пароль");
-    }
-
-    string hash = hashPassword(password);
-    runQuery(db, "INSERT INTO users (login, password_hash) VALUES ($1, $2)", {login, hash}, PGRES_COMMAND_OK);
+    request("/register", {{"login", QString::fromStdString(login)}, {"password", QString::fromStdString(password)}});
 }
 
-int loginUser(PGconn *db, const string &login, const string &password)
+void ServerConnection::loginUser(const string &login, const string &password)
 {
-    if (login.empty() || password.empty())
+    QJsonObject result = request("/login", {{"login", QString::fromStdString(login)}, {"password", QString::fromStdString(password)}});
+    QByteArray received = result.value("token").toString().toLatin1();
+    if (received.size() != 64)
     {
-        return 0;
+        throw runtime_error("Получен некорректный ответ сервера");
     }
-
-    QueryResult result = runQuery(db, "SELECT id, password_hash FROM users WHERE login = $1", {login});
-    if (PQntuples(result.get()) == 0)
+    for (char symbol : received)
     {
-        return 0;
+        if (!((symbol >= '0' && symbol <= '9') || (symbol >= 'a' && symbol <= 'f')))
+        {
+            throw runtime_error("Получен некорректный ответ сервера");
+        }
     }
-
-    string hash = PQgetvalue(result.get(), 0, 1);
-    if (!verifyPassword(password, hash))
-    {
-        return 0;
-    }
-    return stoi(PQgetvalue(result.get(), 0, 0));
+    token = received;
 }
 
-static User findUser(PGconn *db, int userId)
+void ServerConnection::logout()
 {
-    QueryResult result = runQuery(db, "SELECT id, login, password_hash FROM users WHERE id = $1", {to_string(userId)});
-    if (PQntuples(result.get()) == 0)
+    if (hasSession())
     {
-        throw runtime_error("Учётная запись не найдена");
-    }
-
-    User user;
-    user.id = stoi(PQgetvalue(result.get(), 0, 0));
-    user.login = PQgetvalue(result.get(), 0, 1);
-    user.passwordHash = PQgetvalue(result.get(), 0, 2);
-    return user;
-}
-
-void changeLogin(PGconn *db, int userId, const string &newLogin)
-{
-    checkLogin(newLogin);
-    QueryResult result = runQuery(db, "UPDATE users SET login = $1 WHERE id = $2 RETURNING id", {newLogin, to_string(userId)});
-    if (PQntuples(result.get()) == 0)
-    {
-        throw runtime_error("Учётная запись не найдена");
+        request("/logout");
+        token.clear();
     }
 }
 
-void changePassword(PGconn *db, int userId, const string &password, const string &newPassword)
+void ServerConnection::changeLogin(const string &newLogin)
 {
-    if (password.empty() || newPassword.empty())
-    {
-        throw runtime_error("Введите текущий и новый пароли");
-    }
-    User user = findUser(db, userId);
-    if (!verifyPassword(password, user.passwordHash))
-    {
-        throw runtime_error("Неверный текущий пароль");
-    }
-
-    string hash = hashPassword(newPassword);
-    QueryResult result = runQuery(db, "UPDATE users SET password_hash = $1 WHERE id = $2 AND password_hash = $3 RETURNING id", {hash, to_string(userId), user.passwordHash});
-    if (PQntuples(result.get()) == 0)
-    {
-        throw runtime_error("Учётная запись была изменена. Повторите вход");
-    }
+    request("/account/login", {{"login", QString::fromStdString(newLogin)}});
 }
 
-void deleteUser(PGconn *db, int userId, const string &password)
+void ServerConnection::changePassword(const string &password, const string &newPassword)
 {
-    User user = findUser(db, userId);
-    if (!verifyPassword(password, user.passwordHash))
-    {
-        throw runtime_error("Неверный текущий пароль");
-    }
+    request("/account/password", {{"password", QString::fromStdString(password)}, {"newPassword", QString::fromStdString(newPassword)}});
+}
 
-    // связанные задачи удаляются каскадно в той же операции
-    QueryResult result = runQuery(db, "DELETE FROM users WHERE id = $1 AND password_hash = $2 RETURNING id", {to_string(userId), user.passwordHash});
-    if (PQntuples(result.get()) == 0)
-    {
-        throw runtime_error("Учётная запись была изменена. Повторите вход");
-    }
+void ServerConnection::deleteUser(const string &password)
+{
+    request("/account/delete", {{"password", QString::fromStdString(password)}});
+    token.clear();
 }
