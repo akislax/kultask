@@ -131,7 +131,7 @@ static bool readCredentials(const QHttpServerRequest &request, Credentials &data
     data.password = object.value("password").toString().toStdString();
 
     return validText(data.login, 255) &&
-        !data.password.empty() && data.password.size() <= 60000 && data.password.find('\0') == string::npos;
+           !data.password.empty() && data.password.size() <= 60000 && data.password.find('\0') == string::npos;
 }
 
 static QString newPasswordError(const string &password)
@@ -632,30 +632,24 @@ bool addAuthRoutes(QHttpServer &server, PGconn *db)
     dummyHash = hashPassword(randomToken());
 
     bool registerAdded = server.route("/register", QHttpServerRequest::Method::Post, [db](const QHttpServerRequest &request)
-    {
-        return registerRequest(db, request);
-    });
+                                      { return registerRequest(db, request); });
 
     bool loginAdded = server.route("/login", QHttpServerRequest::Method::Post, [db](const QHttpServerRequest &request)
-    {
-        return loginRequest(db, request);
-    });
+                                   { return loginRequest(db, request); });
 
-    bool logoutAdded = server.route("/logout", QHttpServerRequest::Method::Post, &logoutRequest);
+    bool logoutAdded = server.route("/logout", QHttpServerRequest::Method::Post, [](const QHttpServerRequest &request)
+                                    { return logoutRequest(request); });
 
     bool meAdded = server.route("/me", QHttpServerRequest::Method::Get, [db](const QHttpServerRequest &request)
-    {
-        return meRequest(db, request);
-    });
+                                { return meRequest(db, request); });
 
     bool accountAdded = server.route("/account/<arg>", QHttpServerRequest::Method::Post, [db](const QString &action, const QHttpServerRequest &request)
-    {
+                                     {
         if (action != "login" && action != "password" && action != "delete")
         {
             return jsonResponse({{"error", "not_found"}}, StatusCode::NotFound);
         }
-        return accountRequest(db, request, action);
-    });
+        return accountRequest(db, request, action); });
 
     QTimer *cleanupTimer = new QTimer(&server);
     QObject::connect(cleanupTimer, &QTimer::timeout, &server, clearExpired);
